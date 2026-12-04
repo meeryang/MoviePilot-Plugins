@@ -74,7 +74,7 @@ class DownloadMonitor(_PluginBase):
     plugin_desc = "独立页面查看并操作 qB / Transmission 全部下载任务，支持标签筛选、状态统计与封面补全"
     plugin_icon = ""
     plugin_color = "#1976D2"
-    plugin_version = "5.8.3"
+    plugin_version = "5.9.1"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang/MoviePilot-Plugins"
     plugin_config_prefix = "downloadmonitor_"
@@ -969,8 +969,21 @@ class DownloadMonitor(_PluginBase):
         have = [d for d in fetch_days if by_day.get(d)]
         cur_day = max(have) if have else today.isoformat()
         prev_day = sorted([d for d in have if d < cur_day])[-1] if len(have) > 1 else ""
-        current_rows = by_day.get(cur_day) or []
-        prev_map = {r["domain"]: r for r in (by_day.get(prev_day) or [])}
+        # 关键修复：不能只取「最新一天」的站点列表。
+        # MP 是分批刷新站点用户数据的，刚过零点时新一天只有少数站点刷新过
+        # （实测 12-05 00:09 只有 2 个站，其余 11 个还停在 12-04），
+        # 若按 cur_day 取整表，站点列表会从 13 骤降到 2。
+        # 正确做法：以每站自己最新的一条为 current，其前一条为 prev。
+        hist_by_domain: Dict[str, List[Dict[str, Any]]] = {}
+        for day in fetch_days:                       # 旧 → 新，后者覆盖前者
+            for r in by_day.get(day) or []:
+                hist_by_domain.setdefault(r["domain"], []).append(r)
+        current_rows: List[Dict[str, Any]] = []
+        prev_map: Dict[str, Dict[str, Any]] = {}
+        for _dom, _lst in hist_by_domain.items():
+            current_rows.append(_lst[-1])
+            if len(_lst) > 1:
+                prev_map[_dom] = _lst[-2]
 
         sites: List[Dict[str, Any]] = []
         for row in sorted(current_rows, key=lambda x: x["domain"]):

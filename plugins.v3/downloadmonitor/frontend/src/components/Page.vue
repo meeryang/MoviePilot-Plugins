@@ -8,7 +8,7 @@
     </div>
 
     <!-- 三板块共用容器：高度统一取「流量分布」的自然高度 -->
-    <div ref="pagePanelRef" class="dm-panel">
+    <div ref="pagePanelRef" class="dm-panel" @scroll="onPageScroll">
 
     <!-- ① 下载监控：原有内容保持不变 -->
     <div v-show="tab === 'download'">
@@ -162,6 +162,19 @@ watch(tab, (v) => {
   try { localStorage.setItem(TAB_STORE_KEY, v) } catch { /* 忽略 */ }
 })
 /* 三板块高度统一：以「流量分布」的自然高度为基准 */
+// 滚动位置保持：刷新/重挂载后回到原位置
+const PAGE_SCROLL_KEY = 'dm_page_scroll_v1'
+let savedPageScroll = 0
+try { savedPageScroll = Number(localStorage.getItem(PAGE_SCROLL_KEY) || 0) || 0 } catch { savedPageScroll = 0 }
+function onPageScroll(e: Event) {
+  savedPageScroll = (e?.target as HTMLElement)?.scrollTop || 0
+  try { localStorage.setItem(PAGE_SCROLL_KEY, String(savedPageScroll)) } catch { /* 忽略 */ }
+}
+async function restorePageScroll() {
+  await nextTick()
+  if (pagePanelRef.value && savedPageScroll > 0) pagePanelRef.value.scrollTop = savedPageScroll
+}
+
 const pagePanelRef = ref<HTMLElement | null>(null)
 const pagePanelH = ref(0)
 function measurePagePanel() {
@@ -415,6 +428,7 @@ function posterStyle(r: any) {
 }
 
 onMounted(() => {
+  restorePageScroll()
   sampleTheme()
   refresh(true)
   // 静默量一次「流量分布」高度，作为三板块统一高度（同轮渲染内切回，肉眼不可见）

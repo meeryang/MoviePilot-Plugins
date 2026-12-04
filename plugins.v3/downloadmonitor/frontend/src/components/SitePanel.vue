@@ -9,7 +9,7 @@
       </div>
 
       <!-- 三板块共用容器：高度统一取「流量分布」的自然高度，切换时不跳动 -->
-      <div ref="panelRef" class="dm-panel">
+      <div ref="panelRef" class="dm-panel" @scroll="onPanelScroll">
       <!-- 头部：标题 + 右侧网速（原刷新按钮位置，靠右；与标题同一水平中线） -->
       <div v-if="showDown" class="dm-dash__head">
         <div class="dm-dash__head-copy">
@@ -721,6 +721,19 @@ const historyChart = computed(() => {
 })
 
 const ptdMap = ref({})          // PT 数据统计插件增强（预估时魔 / 做种积分），未装则为空
+/* 滚动位置保持：刷新/重挂载后回到原位置 */
+const SCROLL_KEY = 'dm_dash_scroll_v1'
+let savedScroll = 0
+try { savedScroll = Number(localStorage.getItem(SCROLL_KEY) || 0) || 0 } catch { savedScroll = 0 }
+function onPanelScroll(e) {
+  savedScroll = e?.target?.scrollTop || 0
+  try { localStorage.setItem(SCROLL_KEY, String(savedScroll)) } catch { /* 忽略 */ }
+}
+async function restoreScroll() {
+  await nextTick()
+  if (panelRef.value && savedScroll > 0) panelRef.value.scrollTop = savedScroll
+}
+
 /* 三个板块高度统一：以「流量分布」的自然高度为基准，避免切换时页面跳动 */
 const panelRef = ref(null)
 const panelH = ref(0)
@@ -730,6 +743,9 @@ function measurePanel() {
   const h = panelRef.value.offsetHeight || 0
   if (h > panelH.value) panelH.value = h
 }
+// 站点数据刷新完成后恢复滚动位置
+watch(siteRows, async () => { await restoreScroll() })
+
 // 切到流量分布后再量一次（站点数据异步加载完高度才稳定）
 watch(innerTab, async (v) => {
   if (v !== 'traffic') return
@@ -1032,6 +1048,7 @@ async function loadEnhance() {
 }
 
 onMounted(async () => {
+  restoreScroll()
   load()
   loadEnhance().then(loadSite)
   // 静默量一次「流量分布」高度作为三板块统一高度（同一轮渲染内切回，肉眼不可见）
