@@ -1143,7 +1143,7 @@ class DownloadMonitor(_PluginBase):
             return None
         cols = {"cols": 12, "md": 6}
         # rows：仪表盘网格初始行高（MP 每行 16px）。内容较高，给足高度避免与下方插件重叠
-        attrs = {"refresh": max(int(self._interval), 15), "title": "下载任务监控", "rows": 96}
+        attrs = {"refresh": max(int(self._interval), 15), "title": "下载任务监控", "rows": 24}
         rows = self._cached_rows()
         if not rows:
             return cols, attrs, [
