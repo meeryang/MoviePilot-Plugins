@@ -7,6 +7,9 @@
       <button class="dm-tab" :class="{ on: tab === 'sites' }" @click="tab = 'sites'">站点数据</button>
     </div>
 
+    <!-- 三板块共用容器：高度统一取「流量分布」的自然高度 -->
+    <div ref="pagePanelRef" class="dm-panel" :style="pagePanelH ? { minHeight: pagePanelH + 'px' } : null">
+
     <!-- ① 下载监控：原有内容保持不变 -->
     <div v-show="tab === 'download'">
       <!-- 顶部 -->
@@ -134,17 +137,25 @@
 
     <!-- ③ 站点数据：复用 Dashboard 的明细表区块 -->
     <SitePanel v-if="tab === 'sites'" mode="sites" />
+    </div><!-- /dm-panel -->
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 // 注意：不要 import 另一个 expose 组件（Dashboard.vue）。联邦构建下 Page chunk 静态 import
 // 另一个 expose chunk 会在宿主加载时失败，故用同内容的普通组件 SitePanel.vue。
 import SitePanel from './SitePanel.vue'
 
 // 顶部板块：download=下载监控 / traffic=流量分布 / sites=站点数据
 const tab = ref<'download' | 'traffic' | 'sites'>('download')
+/* 三板块高度统一：以「流量分布」的自然高度为基准 */
+const pagePanelRef = ref<HTMLElement | null>(null)
+const pagePanelH = ref(0)
+function measurePagePanel() {
+  const h = pagePanelRef.value?.offsetHeight || 0
+  if (h > pagePanelH.value) pagePanelH.value = h
+}
 
 const API = '/api/v1/plugin/DownloadMonitor'
 const selOpen = ref(false)
@@ -394,7 +405,26 @@ function posterStyle(r: any) {
 onMounted(() => {
   sampleTheme()
   refresh(true)
+  // 静默量一次「流量分布」高度，作为三板块统一高度（同轮渲染内切回，肉眼不可见）
+  setTimeout(async () => {
+    const prev = tab.value
+    tab.value = 'traffic'
+    await nextTick()
+    measurePagePanel()
+    tab.value = prev
+    await nextTick()
+    if (typeof ResizeObserver !== 'undefined' && pagePanelRef.value) {
+      new ResizeObserver(() => measurePagePanel()).observe(pagePanelRef.value)
+    }
+  }, 900)
   timer = setInterval(() => { sampleTheme(); if (!document.hidden) refresh() }, 5000)
+})
+// 每次切到流量分布后再量一次（数据异步加载完高度才稳定）
+watch(tab, async (v) => {
+  if (v !== 'traffic') return
+  await nextTick()
+  setTimeout(measurePagePanel, 1500)
+  setTimeout(measurePagePanel, 3000)
 })
 onBeforeUnmount(() => { if (timer) clearInterval(timer) })
 watch(state, () => { selTick.value++ })
@@ -483,6 +513,9 @@ watch(state, () => { selTick.value++ })
 .dm-empty { text-align: center; opacity: .55; padding: 40px 0; font-size: 13px; }
 .dm-foot { margin-top: 10px; font-size: 11px; opacity: .5; }
 /* 顶部分板块 tab：整行居中 */
+/* 三板块统一高度容器 */
+.dm-panel { transition: min-height .18s ease; }
+
 .dm-tabs { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0 0 14px; }
 .dm-tab {
   min-width: 108px; height: 32px; padding: 0 18px; font: inherit; font-size: 13px;

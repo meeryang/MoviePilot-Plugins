@@ -8,6 +8,8 @@
         <button class="dm-tab" :class="{ on: innerTab === 'sites' }" @click="innerTab = 'sites'">站点数据</button>
       </div>
 
+      <!-- 三板块共用容器：高度统一取「流量分布」的自然高度，切换时不跳动 -->
+      <div ref="panelRef" class="dm-panel" :style="panelH ? { minHeight: panelH + 'px' } : null">
       <!-- 头部：标题 + 右侧网速（原刷新按钮位置，靠右；与标题同一水平中线） -->
       <div v-if="showDown" class="dm-dash__head">
         <div class="dm-dash__head-copy">
@@ -297,12 +299,13 @@
         </div>
       </div>
 
+      </div><!-- /dm-panel -->
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const props = defineProps({
   api: { type: Object, default: () => ({}) },
@@ -644,6 +647,22 @@ const ptdMap = ref({})          // PT 数据统计插件增强（预估时魔 / 
 const seedRaw = ref([])         // 做种分布：按做种人数分桶
 const historyRaw = ref({ days: [], up: [], down: [] })   // 历史流量：每日累计
 const SEED_CACHE_KEY = 'dm_dash_seed_v1'
+/* 三个板块高度统一：以「流量分布」的自然高度为基准，避免切换时页面跳动 */
+const panelRef = ref(null)
+const panelH = ref(0)
+let panelRO = null
+function measurePanel() {
+  if (!panelRef.value) return
+  const h = panelRef.value.offsetHeight || 0
+  if (h > panelH.value) panelH.value = h
+}
+// 切到流量分布后再量一次（站点数据异步加载完高度才稳定）
+watch(innerTab, async (v) => {
+  if (v !== 'traffic') return
+  await nextTick()
+  setTimeout(measurePanel, 1200)
+  setTimeout(measurePanel, 2600)
+})
 let siteTimer = null
 
 function savePtCache() {
@@ -925,9 +944,22 @@ async function loadEnhance() {
   } catch { /* 未安装 PT 数据统计插件：忽略 */ }
 }
 
-onMounted(() => {
+onMounted(async () => {
   load()
   loadEnhance().then(loadSite)
+  // 静默量一次「流量分布」高度作为三板块统一高度（同一轮渲染内切回，肉眼不可见）
+  setTimeout(async () => {
+    const prev = innerTab.value
+    innerTab.value = 'traffic'
+    await nextTick()
+    measurePanel()
+    innerTab.value = prev
+    await nextTick()
+    if (typeof ResizeObserver !== 'undefined' && panelRef.value) {
+      panelRO = new ResizeObserver(() => measurePanel())
+      panelRO.observe(panelRef.value)
+    }
+  }, 600)
   siteTimer = setInterval(() => { if (!document.hidden) loadSite() }, 60000)
   const sec = Math.max(Number(props.config?.refresh || 0), 15)
   timer = setInterval(() => {
@@ -1314,6 +1346,9 @@ onUnmounted(() => {
   .dm-pt__ylab { inline-size: 16px; margin-inline-start: -7px; margin-inline-end: 7px; }
   .dm-pt__xaxis { font-size: .52rem; }
 }
+
+/* 三板块统一高度容器 */
+.dm-panel { transition: min-height .18s ease; }
 
 /* ===== 板块 tab（整页模式）===== */
 .dm-tabs { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 2px 0 14px; }
