@@ -148,7 +148,19 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SitePanel from './SitePanel.vue'
 
 // 顶部板块：download=下载监控 / traffic=流量分布 / sites=站点数据
-const tab = ref<'download' | 'traffic' | 'sites'>('download')
+const TAB_STORE_KEY = 'dm_page_tab_v1'
+function readTabStore(): 'download' | 'traffic' | 'sites' {
+  try {
+    const v = localStorage.getItem(TAB_STORE_KEY)
+    return v === 'traffic' || v === 'sites' || v === 'download' ? v : 'download'
+  } catch { return 'download' }
+}
+const tab = ref<'download' | 'traffic' | 'sites'>(readTabStore())
+let tabSilent = false            // 静默测高期间不写 localStorage，避免覆盖用户选择
+watch(tab, (v) => {
+  if (tabSilent) return
+  try { localStorage.setItem(TAB_STORE_KEY, v) } catch { /* 忽略 */ }
+})
 /* 三板块高度统一：以「流量分布」的自然高度为基准 */
 const pagePanelRef = ref<HTMLElement | null>(null)
 const pagePanelH = ref(0)
@@ -408,11 +420,13 @@ onMounted(() => {
   // 静默量一次「流量分布」高度，作为三板块统一高度（同轮渲染内切回，肉眼不可见）
   setTimeout(async () => {
     const prev = tab.value
+    tabSilent = true
     tab.value = 'traffic'
     await nextTick()
     measurePagePanel()
     tab.value = prev
     await nextTick()
+    tabSilent = false
     if (typeof ResizeObserver !== 'undefined' && pagePanelRef.value) {
       new ResizeObserver(() => measurePagePanel()).observe(pagePanelRef.value)
     }

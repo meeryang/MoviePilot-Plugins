@@ -320,7 +320,19 @@ const props = defineProps({
 
 // 内部板块 tab：mode='full'（首页仪表盘 / 独立仪表盘）时由 tab 切换；
 // mode 为 traffic/sites/download 时（Page.vue 复用）直接锁定对应板块、不显示 tab。
-const innerTab = ref('download')
+const TAB_STORE_KEY = 'dm_dash_tab_v1'
+function readTabStore() {
+  try {
+    const v = localStorage.getItem(TAB_STORE_KEY)
+    return v === 'traffic' || v === 'sites' || v === 'download' ? v : 'download'
+  } catch { return 'download' }
+}
+const innerTab = ref(readTabStore())
+let tabSilent = false            // 静默测量期间不写 localStorage，避免把用户选择覆盖掉
+watch(innerTab, (v) => {
+  if (tabSilent) return
+  try { localStorage.setItem(TAB_STORE_KEY, v) } catch { /* 忽略容量错误 */ }
+})
 const showTabs = computed(() => props.mode === 'full')
 const showDown = computed(() => {
   if (props.mode === 'traffic' || props.mode === 'sites') return false
@@ -950,11 +962,13 @@ onMounted(async () => {
   // 静默量一次「流量分布」高度作为三板块统一高度（同一轮渲染内切回，肉眼不可见）
   setTimeout(async () => {
     const prev = innerTab.value
+    tabSilent = true
     innerTab.value = 'traffic'
     await nextTick()
     measurePanel()
     innerTab.value = prev
     await nextTick()
+    tabSilent = false
     if (typeof ResizeObserver !== 'undefined' && panelRef.value) {
       panelRO = new ResizeObserver(() => measurePanel())
       panelRO.observe(panelRef.value)
