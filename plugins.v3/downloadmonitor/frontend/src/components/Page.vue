@@ -8,7 +8,7 @@
     </div>
 
     <!-- 三板块共用容器：高度统一取「流量分布」的自然高度 -->
-    <div ref="pagePanelRef" class="dm-panel" :style="pagePanelH ? { minHeight: pagePanelH + 'px' } : null">
+    <div ref="pagePanelRef" class="dm-panel">
 
     <!-- ① 下载监控：原有内容保持不变 -->
     <div v-show="tab === 'download'">
@@ -527,8 +527,13 @@ watch(state, () => { selTick.value++ })
 .dm-empty { text-align: center; opacity: .55; padding: 40px 0; font-size: 13px; }
 .dm-foot { margin-top: 10px; font-size: 11px; opacity: .5; }
 /* 顶部分板块 tab：整行居中 */
-/* 三板块统一高度容器 */
-.dm-panel { transition: min-height .18s ease; }
+/* 三板块容器：内容超出在内部滚动 */
+.dm-panel {
+  display: flex; flex-direction: column; flex: 1 1 auto; min-block-size: 0;
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: rgba(var(--v-theme-on-surface), .28) transparent;
+  padding-right: 2px;
+}
 
 .dm-tabs { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0 0 14px; }
 .dm-tab {

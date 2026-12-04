@@ -9,7 +9,7 @@
       </div>
 
       <!-- 三板块共用容器：高度统一取「流量分布」的自然高度，切换时不跳动 -->
-      <div ref="panelRef" class="dm-panel" :style="panelH ? { minHeight: panelH + 'px' } : null">
+      <div ref="panelRef" class="dm-panel">
       <!-- 头部：标题 + 右侧网速（原刷新按钮位置，靠右；与标题同一水平中线） -->
       <div v-if="showDown" class="dm-dash__head">
         <div class="dm-dash__head-copy">
@@ -990,6 +990,7 @@ onUnmounted(() => {
 <style scoped>
 .dm-dash {
   min-block-size: 0;
+  block-size: 100%;                     /* 跟随仪表盘卡片高度 */
   --dm-gap: 12px;                       /* 各区块上下间距统一值（与 updated 下方间距一致） */
   --dm-radius: var(--app-surface-radius, 12px);
   --dm-line: rgba(var(--v-theme-on-surface), 0.09);
@@ -1002,6 +1003,7 @@ onUnmounted(() => {
 /* 外围带圆角的方框（纵向弹性布局，支持内部滚动） */
 .dm-dash__surface {
   display: flex; flex-direction: column;
+  min-block-size: 0;
   padding: 14px 16px 16px;
   border: var(--app-surface-border, 1px solid rgba(var(--v-theme-on-surface), 0.08));
   border-radius: var(--dm-radius);
@@ -1049,7 +1051,7 @@ onUnmounted(() => {
 .dm-dash__scroll {
   --dm-row-h: 22px;
   --dm-sub-h: 24px;
-  flex: 1 1 auto;                       /* 撑满仪表盘外框剩余高度 */
+  flex: 1 1 auto;                       /* 撑满外框剩余高度，超出内部滚动 */
   block-size: auto;
   min-block-size: calc(var(--dm-sub-h) * 2 + var(--dm-row-h) * 6 + 26px);
   margin-top: var(--dm-gap);
@@ -1134,8 +1136,15 @@ onUnmounted(() => {
 .dm-pt.is-fill .dm-pt__table { flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; }
 .dm-pt.is-fill .dm-pt__tbody { block-size: auto; flex: 1 1 auto; min-block-size: 160px; }
 /* 三板块统一高度容器：纵向 flex，便于内部撑满 */
-.dm-panel { display: flex; flex-direction: column; flex: 1 1 auto; min-block-size: 0; transition: min-height .18s ease; }
-.dm-panel > .dm-dash__surface { flex: 1 1 auto; min-block-size: 0; }
+/* 三板块容器：高度由仪表盘外框（rows=20）决定，内容超出在内部滚动 */
+.dm-panel {
+  display: flex; flex-direction: column;
+  flex: 1 1 auto; min-block-size: 0;
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: rgba(var(--v-theme-on-surface), .28) transparent;
+  padding-right: 2px;
+}
+.dm-panel > .dm-dash__surface { flex: 1 1 auto; min-block-size: 0; overflow: visible; }
 .dm-pt__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: var(--dm-gap); }
 .dm-pt__title { font-size: .95rem; font-weight: 700; }
 .dm-pt__updated { color: rgba(var(--v-theme-on-surface), .6); font-size: .72rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
