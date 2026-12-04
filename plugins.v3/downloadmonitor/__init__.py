@@ -1012,21 +1012,29 @@ class DownloadMonitor(_PluginBase):
             "ratio": round(total_up / total_down, 3) if total_down else None,
         }
 
-        # 近 N 日：逐日全站累计求和后做差
+        # 近 N 日趋势：按站点分别求差再汇总
+        # 关键：不能「全站累计求和后做差」——站点是陆续加入的，新站首次出现那天
+        # 其全部历史累计会被算成当日增量，形成假巨峰（30 天视图尤其明显）。
+        # 正确做法：只有同一站点在相邻两天都有数据时才计入增量，新站首日跳过。
         week_days = [(today - timedelta(days=i)).isoformat() for i in range(span, -1, -1)]
-        daily = []
-        for day in week_days:
-            rows = by_day.get(day) or []
-            daily.append((day, sum(r["upload"] for r in rows), sum(r["download"] for r in rows)))
         labels: List[str] = []
         up_series: List[float] = []
         down_series: List[float] = []
-        for index in range(1, len(daily)):
-            day, up_sum, down_sum = daily[index]
-            prev_up, prev_down = daily[index - 1][1], daily[index - 1][2]
+        for index in range(1, len(week_days)):
+            day, prev_day = week_days[index], week_days[index - 1]
+            cur_rows = {r["domain"]: r for r in (by_day.get(day) or [])}
+            prev_rows = {r["domain"]: r for r in (by_day.get(prev_day) or [])}
+            up_delta = 0
+            down_delta = 0
+            for domain, cur in cur_rows.items():
+                prev = prev_rows.get(domain)
+                if not prev:
+                    continue          # 新站首日：不计增量，避免假峰
+                up_delta += max(int(cur["upload"]) - int(prev["upload"]), 0)
+                down_delta += max(int(cur["download"]) - int(prev["download"]), 0)
             labels.append(day[5:].replace("-", "/"))
-            up_series.append(round(max(up_sum - prev_up, 0) / 1073741824, 2))
-            down_series.append(round(max(down_sum - prev_down, 0) / 1073741824, 2))
+            up_series.append(round(up_delta / 1073741824, 2))
+            down_series.append(round(down_delta / 1073741824, 2))
 
         # 各站点逐日增量（折线图按站点画多条线，颜色与站点圆点一致）
         per_site: Dict[str, Dict[str, tuple]] = {}
