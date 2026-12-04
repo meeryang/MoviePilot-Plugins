@@ -229,11 +229,7 @@
                 <div class="dm-pt__xaxis">
                   <span class="dm-pt__xwrap"><span class="dm-pt__xtick">0</span></span>
                   <span class="dm-pt__xwrap"><span class="dm-pt__xtick">做种人数 → {{ seedScatter.xMax }}</span></span>
-                  <span class="dm-pt__legend">
-                    <template v-for="s in seedScatter.sites" :key="'sl-' + s.name">
-                      <i :style="{ background: s.color }" />{{ shortName(s.name) }}
-                    </template>
-                  </span>
+
                 </div>
               </div>
             </div>
@@ -261,11 +257,7 @@
                   <span class="dm-pt__xwrap">
                     <span v-for="(t, i) in historyChart.ticks" :key="'hx' + i" class="dm-pt__xtick">{{ t.label }}</span>
                   </span>
-                  <span class="dm-pt__legend">
-                    <template v-for="s in historyChart.legend" :key="'hgl-' + s.name">
-                      <i :style="{ background: s.color }" />{{ shortName(s.name) }}
-                    </template>
-                  </span>
+
                 </div>
               </div>
             </div>
@@ -590,6 +582,8 @@ const siteUpdated = ref(ptCache?.updated || '')
 const siteSummary = ref(ptCache?.summary || {})
 const siteRows = ref(ptCache?.sites || [])
 const weekRaw = ref(ptCache?.weekRaw || ptCache?.week || { days: [], sites: [] })   // 原始序列（未经筛选）
+const seedRaw = ref(ptCache?.seedScatter || [])                                        // 做种散点（按站点）
+const historyRaw = ref(ptCache?.history || { days: [], up: [], down: [], sites: [] })  // 历史流量（按站点）
 
 /* 折线图筛选状态（A 点击高亮 / B TOP N / C 站点多选 / D 时间范围），存本地不丢 */
 const PT_FILTER_KEY = 'dm-pt-filter-v1'
@@ -635,7 +629,11 @@ const week = computed(() => buildWeek(weekRaw.value || {}))
 
 /* 做种分布：散点图 —— 横轴做种人数、纵轴单种体积，颜色按站点区分（同站点标签色） */
 const seedScatter = computed(() => {
-  const rows = (seedRaw.value || []).filter(s => (s?.points || []).length)
+  const rows = (seedRaw.value || [])
+    .filter(s => !selectedSites.value.length || selectedSites.value.includes(s.name))
+    .filter(s => (s?.points || []).length)
+    .sort((a, b) => (b.points?.length || 0) - (a.points?.length || 0))
+    .slice(0, Math.max(Number(topN.value) || 10, 1))
   if (!rows.length) return { sites: [], hasData: false, xMax: 0, yMax: 0, total: 0 }
   let xMax = 1
   let yMax = 1
@@ -663,7 +661,9 @@ const seedScatter = computed(() => {
 const historyChart = computed(() => {
   const h = historyRaw.value || {}
   const days = h.days || []
-  const siteRows = h.sites || []
+  const siteRows = (h.sites || [])
+    .filter(s => !selectedSites.value.length || selectedSites.value.includes(s.name))
+    .slice(0, Math.max(Number(topN.value) || 10, 1))
   const n = days.length
   const W = 214, H = 68
   if (!n) return { days: [], lines: [], axis: [], ticks: [], hasData: false, legend: [] }
@@ -704,9 +704,6 @@ const historyChart = computed(() => {
   }
 })
 const ptdMap = ref({})          // PT 数据统计插件增强（预估时魔 / 做种积分），未装则为空
-const seedRaw = ref([])         // 做种分布：按做种人数分桶
-const historyRaw = ref({ days: [], up: [], down: [] })   // 历史流量：每日累计
-const SEED_CACHE_KEY = 'dm_dash_seed_v1'
 /* 三个板块高度统一：以「流量分布」的自然高度为基准，避免切换时页面跳动 */
 const panelRef = ref(null)
 const panelH = ref(0)
@@ -731,6 +728,7 @@ function savePtCache() {
     localStorage.setItem(PT_CACHE_KEY, JSON.stringify({
       summary: siteSummary.value, sites: siteRows.value,
       weekRaw: weekRaw.value, updated: siteUpdated.value, lastOkTs: ptLastOkTs.value,
+      seedScatter: seedRaw.value, history: historyRaw.value,
     }))
   } catch { /* 容量不足忽略 */ }
 }
