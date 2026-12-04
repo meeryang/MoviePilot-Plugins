@@ -535,13 +535,14 @@ watch(state, () => { selTick.value++ })
   padding-right: 2px;
 }
 
-.dm-tabs { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0 0 14px; }
+.dm-tabs { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0 0 14px; flex: 0 0 auto; }
 .dm-tab {
   min-width: 108px; height: 32px; padding: 0 18px; font: inherit; font-size: 13px;
   border-radius: 8px; border: 1px solid rgba(148,163,184,.35);
   background: transparent; color: inherit; cursor: pointer; opacity: .72;
   transition: background .18s, opacity .18s, border-color .18s;
 }
-.dm-tab:hover { opacity: 1; border-color: rgba(59,130,246,.55); }
-.dm-tab.on { opacity: 1; background: #3b82f6; border-color: #3b82f6; color: #fff; font-weight: 600; }
+.dm-tab:hover { opacity: 1; border-color: rgba(141,81,249,.55); color: #8d51f9; }
+.dm-tab.on { opacity: 1; background: #8d51f9; border-color: #8d51f9; color: #fff; font-weight: 600;
+  box-shadow: 0 2px 8px rgba(141, 81, 249, .32); }
 </style>

@@ -102,7 +102,7 @@
       </div>
       <!-- ================= PT 站点数据（新增区块，上方内容未改动） ================= -->
       <div v-if="showTraffic || showSites" class="dm-pt" :class="{ 'is-fill': showSites && !showTraffic }">
-        <div class="dm-pt__head">
+        <div v-if="showTraffic" class="dm-pt__head">
           <span class="dm-pt__title">PT站点数据</span>
           <span class="dm-pt__updated">Updated {{ siteUpdated || '—' }}</span>
         </div>
@@ -253,7 +253,7 @@
           </div>
         </div>
 
-        <div class="dm-pt__filters">
+        <div v-if="showTraffic" class="dm-pt__filters">
           <div class="dm-pt__chips">
             <button v-for="c in siteChips" :key="'c' + c.name" type="button"
                     class="dm-pt__chip" :class="{ 'is-on': selectedSites.includes(c.name) }"
@@ -1004,6 +1004,8 @@ onUnmounted(() => {
 .dm-dash__surface {
   display: flex; flex-direction: column;
   min-block-size: 0;
+  block-size: 100%;
+  overflow: hidden;              /* tab 固定，只有下方 panel 滚动 */
   padding: 14px 16px 16px;
   border: var(--app-surface-border, 1px solid rgba(var(--v-theme-on-surface), 0.08));
   border-radius: var(--dm-radius);
@@ -1378,15 +1380,16 @@ onUnmounted(() => {
 }
 
 /* ===== 板块 tab（整页模式）===== */
-.dm-tabs { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 2px 0 14px; }
+.dm-tabs { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 2px 0 14px; flex: 0 0 auto; }
 .dm-tab {
   min-width: 104px; height: 30px; padding: 0 16px; font: inherit; font-size: 13px;
   border-radius: 8px; border: 1px solid rgba(148, 163, 184, .35);
   background: transparent; color: inherit; cursor: pointer; opacity: .72;
   transition: background .18s, opacity .18s, border-color .18s;
 }
-.dm-tab:hover { opacity: 1; border-color: rgba(59, 130, 246, .55); }
-.dm-tab.on { opacity: 1; background: #3b82f6; border-color: #3b82f6; color: #fff; font-weight: 600; }
+.dm-tab:hover { opacity: 1; border-color: rgba(141, 81, 249, .55); color: #8d51f9; }
+.dm-tab.on { opacity: 1; background: #8d51f9; border-color: #8d51f9; color: #fff; font-weight: 600;
+  box-shadow: 0 2px 8px rgba(141, 81, 249, .32); }
 
 /* ===== 单图占满整行 ===== */
 .dm-pt__pair--single { grid-template-columns: 1fr; }
