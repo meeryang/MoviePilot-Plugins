@@ -210,15 +210,31 @@
         <!-- ④ 做种分布：按做种人数分桶的柱状图 -->
         <div v-if="showTraffic" class="dm-pt__pair dm-pt__pair--single">
           <div class="dm-pt__box">
-            <div class="dm-pt__cap">做种分布 · 按做种人数（共 {{ seedTotal }} 个种子）</div>
-            <div v-if="seedTotal" class="dm-seed">
-              <div v-for="b in seedDist" :key="'sd-' + b.label" class="dm-seed__col">
-                <div class="dm-seed__stack">
-                  <span class="dm-seed__val">{{ b.count }}</span>
-                  <div class="dm-seed__bar" :style="{ height: b.h + '%' }" />
+            <div class="dm-pt__cap">做种分布 · 横轴做种人数 / 纵轴单种体积（共 {{ seedScatter.total }} 个种子）</div>
+            <div v-if="seedScatter.hasData" class="dm-pt__chart">
+              <div class="dm-pt__ylab">
+                <span v-for="k in [1, 0.5, 0]" :key="'sy' + k"
+                      :style="{ top: (1 - k) * 100 + '%' }">{{ fmtSize(Math.round(seedScatter.yMax * 1024 * k * 1024 * 1024)) }}</span>
+              </div>
+              <div class="dm-pt__plot">
+                <div class="dm-pt__canvas">
+                  <svg class="dm-pt__svg" viewBox="0 0 220 68" preserveAspectRatio="none">
+                    <line v-for="k in [1, 0.5, 0]" :key="'sg' + k" x1="0" :y1="k * 68" x2="214" :y2="k * 68" class="dm-pt__gridline" />
+                    <g v-for="s in seedScatter.sites" :key="'ss-' + s.name">
+                      <circle v-for="(d, di) in s.dots" :key="'sd' + di"
+                              :cx="d.x" :cy="d.y" r="1.1" :fill="s.color" opacity="0.85" />
+                    </g>
+                  </svg>
                 </div>
-                <div class="dm-seed__lab">{{ b.label }}</div>
-                <div class="dm-seed__size">{{ b.size }}G</div>
+                <div class="dm-pt__xaxis">
+                  <span class="dm-pt__xwrap"><span class="dm-pt__xtick">0</span></span>
+                  <span class="dm-pt__xwrap"><span class="dm-pt__xtick">做种人数 → {{ seedScatter.xMax }}</span></span>
+                  <span class="dm-pt__legend">
+                    <template v-for="s in seedScatter.sites" :key="'sl-' + s.name">
+                      <i :style="{ background: s.color }" />{{ shortName(s.name) }}
+                    </template>
+                  </span>
+                </div>
               </div>
             </div>
             <div v-else class="dm-pt__empty">暂无做种分布数据</div>
@@ -228,7 +244,7 @@
         <!-- ⑤ 历史流量：每日累计上传/下载曲线 -->
         <div v-if="showTraffic" class="dm-pt__pair dm-pt__pair--single">
           <div class="dm-pt__box">
-            <div class="dm-pt__cap">历史流量 · 每日累计（上传 / 下载）</div>
+            <div class="dm-pt__cap">历史流量 · 各站点每日累计（实线上传 / 虚线下载）</div>
             <div v-if="historyChart.hasData" class="dm-pt__chart">
               <div class="dm-pt__ylab">
                 <span v-for="(a, i) in historyChart.axis" :key="'hy' + i" :style="{ top: a.pct + '%' }">{{ a.v }}</span>
@@ -237,15 +253,19 @@
                 <div class="dm-pt__canvas">
                   <svg class="dm-pt__svg" viewBox="0 0 220 68" preserveAspectRatio="none">
                     <line v-for="(a, i) in historyChart.axis" :key="'hg' + i" x1="0" :y1="a.y" x2="214" :y2="a.y" class="dm-pt__gridline" />
-                    <path :d="historyChart.downPath" class="dm-pt__path" style="stroke:#f59e0b" />
-                    <path :d="historyChart.upPath" class="dm-pt__path" style="stroke:#3b82f6" />
+                    <path v-for="l in historyChart.lines" :key="'hl-' + l.key" :d="l.path"
+                          class="dm-pt__path" :style="{ stroke: l.color, strokeDasharray: l.dash || undefined }" />
                   </svg>
                 </div>
                 <div class="dm-pt__xaxis">
                   <span class="dm-pt__xwrap">
                     <span v-for="(t, i) in historyChart.ticks" :key="'hx' + i" class="dm-pt__xtick">{{ t.label }}</span>
                   </span>
-                  <span class="dm-pt__legend"><i style="background:#3b82f6" />上传<i style="background:#f59e0b" />下载</span>
+                  <span class="dm-pt__legend">
+                    <template v-for="s in historyChart.legend" :key="'hgl-' + s.name">
+                      <i :style="{ background: s.color }" />{{ shortName(s.name) }}
+                    </template>
+                  </span>
                 </div>
               </div>
             </div>
@@ -613,32 +633,60 @@ function toggleFocus(name) { focusSite.value = focusSite.value === name ? '' : n
 
 const week = computed(() => buildWeek(weekRaw.value || {}))
 
-/* 做种分布：按「该种子做种人数」分桶的柱状图数据 */
-const seedDist = computed(() => {
-  const rows = (seedRaw.value || []).map(r => ({
-    label: String(r?.label ?? ''),
-    count: Number(r?.count) || 0,
-    size: Number(r?.size) || 0,
+/* 做种分布：散点图 —— 横轴做种人数、纵轴单种体积，颜色按站点区分（同站点标签色） */
+const seedScatter = computed(() => {
+  const rows = (seedRaw.value || []).filter(s => (s?.points || []).length)
+  if (!rows.length) return { sites: [], hasData: false, xMax: 0, yMax: 0, total: 0 }
+  let xMax = 1
+  let yMax = 1
+  let total = 0
+  rows.forEach((s) => {
+    total += s.points.length
+    s.points.forEach((p) => {
+      xMax = Math.max(xMax, Number(p[0]) || 0)
+      yMax = Math.max(yMax, Number(p[1]) || 0)
+    })
+  })
+  const W = 214, H = 68
+  const sites = rows.map((s) => ({
+    name: s.name,
+    color: dlColor(s.name),
+    dots: s.points.map((p) => ({
+      x: (((Number(p[0]) || 0) / xMax) * W).toFixed(1),
+      y: (H - ((Number(p[1]) || 0) / yMax) * H).toFixed(1),
+    })),
   }))
-  const max = Math.max(...rows.map(r => r.count), 1)
-  return rows.map(r => ({ ...r, h: Math.max(Math.round((r.count / max) * 100), r.count ? 4 : 0) }))
+  return { sites, hasData: true, xMax, yMax, total }
 })
-const seedTotal = computed(() => seedDist.value.reduce((s, r) => s + r.count, 0))
 
-/* 历史流量：每日「累计」上传/下载曲线（GB），补足 week 的每日增量视图 */
+/* 历史流量：每个站点一条彩色曲线（上传实线 / 下载虚线），同色区分站点 */
 const historyChart = computed(() => {
   const h = historyRaw.value || {}
   const days = h.days || []
-  const up = (h.up || []).map(v => Number(v) || 0)
-  const down = (h.down || []).map(v => Number(v) || 0)
+  const siteRows = h.sites || []
   const n = days.length
   const W = 214, H = 68
-  if (!n) return { days: [], upPath: '', downPath: '', axis: [], ticks: [], hasData: false }
-  const maxV = Math.max(...up, ...down, 1)
-  const xAt = i => (n <= 1 ? W / 2 : (i / (n - 1)) * W)
-  const yAt = v => H - (v / maxV) * H
-  const toPath = arr => arr.map((v, i) => `${i ? 'L' : 'M'}${xAt(i).toFixed(1)} ${yAt(v).toFixed(1)}`).join(' ')
-  // 刻度数与 week 保持一致的自适应逻辑，避免 30 天密集堆字
+  if (!n) return { days: [], lines: [], axis: [], ticks: [], hasData: false, legend: [] }
+  const xAt = (i) => (n <= 1 ? W / 2 : (i / (n - 1)) * W)
+  // 纵轴取所有站点、上传下载的最大值，保证多条曲线共用一个刻度
+  let maxV = 1
+  siteRows.forEach((s) => {
+    ;(s.up || []).forEach((v) => { maxV = Math.max(maxV, Number(v) || 0) })
+    ;(s.down || []).forEach((v) => { maxV = Math.max(maxV, Number(v) || 0) })
+  })
+  const yAt = (v) => H - ((Number(v) || 0) / maxV) * H
+  const toPath = (arr) => (arr || []).map((v, i) => `${i ? 'L' : 'M'}${xAt(i).toFixed(1)} ${yAt(v).toFixed(1)}`).join(' ')
+  const lines = []
+  siteRows.forEach((s) => {
+    const color = dlColor(s.name)
+    if ((s.up || []).some((v) => Number(v) > 0)) {
+      lines.push({ key: s.name + ':up', name: s.name, color, dash: '', path: toPath(s.up) })
+    }
+    if ((s.down || []).some((v) => Number(v) > 0)) {
+      lines.push({ key: s.name + ':down', name: s.name, color, dash: '3 2', path: toPath(s.down) })
+    }
+  })
+  // 刻度自适应，避免 30 天密集堆字
   const tickCount = n >= 25 ? 6 : n >= 12 ? 8 : n
   const step = Math.max(Math.round((n - 1) / Math.max(tickCount - 1, 1)), 1)
   const ticks = []
@@ -648,11 +696,11 @@ const historyChart = computed(() => {
   }
   return {
     days,
-    upPath: toPath(up),
-    downPath: toPath(down),
-    axis: [1, 0.5, 0].map(k => ({ v: fmtSize(Math.round(maxV * k)), pct: (1 - k) * 100, y: (k * H).toFixed(1) })),
+    lines,
+    axis: [1, 0.5, 0].map((k) => ({ v: fmtSize(Math.round(maxV * k)), pct: (1 - k) * 100, y: (k * H).toFixed(1) })),
     ticks,
-    hasData: up.some(v => v > 0) || down.some(v => v > 0),
+    hasData: lines.length > 0,
+    legend: siteRows.map((s) => ({ name: s.name, color: dlColor(s.name) })),
   }
 })
 const ptdMap = ref({})          // PT 数据统计插件增强（预估时魔 / 做种积分），未装则为空
@@ -921,8 +969,11 @@ async function loadSite() {
     siteSummary.value = data.summary || {}
     siteRows.value = (data.sites || []).map(r => ({ ...r, ...((ptdMap.value || {})[r.name] || {}) }))
     weekRaw.value = data.week || { days: [], sites: [] }
-    seedRaw.value = data.seed_dist || []
-    historyRaw.value = data.history || { days: [], up: [], down: [] }
+    // 空数据不清屏：保留上一次结果，避免刷新瞬间图表消失
+    const nextSeed = data.seed_scatter || []
+    if (nextSeed.length || !(seedRaw.value || []).length) seedRaw.value = nextSeed
+    const nextHist = data.history || null
+    if (nextHist && (nextHist.days || []).length) historyRaw.value = nextHist
     siteUpdated.value = data.updated || ''
     siteErr.value = ''
     siteLoaded.value = true
@@ -1387,9 +1438,14 @@ onUnmounted(() => {
   background: transparent; color: inherit; cursor: pointer; opacity: .72;
   transition: background .18s, opacity .18s, border-color .18s;
 }
-.dm-tab:hover { opacity: 1; border-color: rgba(141, 81, 249, .55); color: #8d51f9; }
-.dm-tab.on { opacity: 1; background: #8d51f9; border-color: #8d51f9; color: #fff; font-weight: 600;
-  box-shadow: 0 2px 8px rgba(141, 81, 249, .32); }
+.dm-tab:hover { opacity: 1; border-color: rgba(var(--v-theme-primary), .45); color: rgb(var(--v-theme-primary)); }
+.dm-tab.on {
+  opacity: 1;
+  background: rgba(var(--v-theme-primary), .16);
+  border-color: rgba(var(--v-theme-primary), .5);
+  color: rgb(var(--v-theme-primary));
+  font-weight: 600;
+}
 
 /* ===== 单图占满整行 ===== */
 .dm-pt__pair--single { grid-template-columns: 1fr; }

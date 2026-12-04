@@ -1084,13 +1084,40 @@ class DownloadMonitor(_PluginBase):
                 "size": round(size_total / 1073741824, 2),
             })
 
-        # 历史流量：每天全站累计上传/下载（GB），与上面的「每日增量」互补
-        history_up: List[float] = []
-        history_down: List[float] = []
+        # 做种散点：按站点分组，每个点 = [做种人数, 该种子体积 GB]
+        # 前端用站点色区分（与站点明细圆点、折线颜色一致）
+        seed_scatter: List[Dict[str, Any]] = []
+        for site in deduped:
+            points: List[List[float]] = []
+            for pair in site.get("seeding_info") or []:
+                try:
+                    seeders, torrent_size = int(pair[0]), int(pair[1])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                points.append([seeders, round(max(torrent_size, 0) / 1073741824, 3)])
+            if points:
+                points.sort(key=lambda p: p[0])
+                seed_scatter.append({"name": site["name"], "points": points})
+
+        # 历史流量：按站点分别给每日「累计」上传/下载（GB），前端画多条彩色曲线
+        history_total_up: List[float] = []
+        history_total_down: List[float] = []
         for day in week_days:
             day_rows = by_day.get(day) or []
-            history_up.append(round(sum(int(r["upload"]) for r in day_rows) / 1073741824, 2))
-            history_down.append(round(sum(int(r["download"]) for r in day_rows) / 1073741824, 2))
+            history_total_up.append(round(sum(int(r["upload"]) for r in day_rows) / 1073741824, 2))
+            history_total_down.append(round(sum(int(r["download"]) for r in day_rows) / 1073741824, 2))
+        history_up, history_down = history_total_up, history_total_down
+        history_sites: List[Dict[str, Any]] = []
+        for site_name, day_map in per_site.items():
+            up_list: List[float] = []
+            down_list: List[float] = []
+            for day in week_days:
+                cur = day_map.get(day)
+                up_list.append(round((cur[0] if cur else 0) / 1073741824, 2))
+                down_list.append(round((cur[1] if cur else 0) / 1073741824, 2))
+            if any(up_list) or any(down_list):
+                history_sites.append({"name": site_name, "up": up_list, "down": down_list})
+        history_sites.sort(key=lambda x: sum(x["up"]) + sum(x["down"]), reverse=True)
 
         deduped.sort(key=lambda x: (x["today_up"] + x["today_down"], x["up"]), reverse=True)
         return {
@@ -1103,7 +1130,13 @@ class DownloadMonitor(_PluginBase):
             "range": span,
             "week": {"days": labels, "up": up_series, "down": down_series, "sites": series},
             "seed_dist": seed_dist,
-            "history": {"days": labels, "up": history_up, "down": history_down},
+            "seed_scatter": seed_scatter,
+            "history": {
+                "days": labels,
+                "up": history_up,
+                "down": history_down,
+                "sites": history_sites,
+            },
         }
 
     def api_posters(self) -> dict:

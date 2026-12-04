@@ -542,7 +542,12 @@ watch(state, () => { selTick.value++ })
   background: transparent; color: inherit; cursor: pointer; opacity: .72;
   transition: background .18s, opacity .18s, border-color .18s;
 }
-.dm-tab:hover { opacity: 1; border-color: rgba(141,81,249,.55); color: #8d51f9; }
-.dm-tab.on { opacity: 1; background: #8d51f9; border-color: #8d51f9; color: #fff; font-weight: 600;
-  box-shadow: 0 2px 8px rgba(141, 81, 249, .32); }
+.dm-tab:hover { opacity: 1; border-color: rgba(var(--v-theme-primary), .45); color: rgb(var(--v-theme-primary)); }
+.dm-tab.on {
+  opacity: 1;
+  background: rgba(var(--v-theme-primary), .16);
+  border-color: rgba(var(--v-theme-primary), .5);
+  color: rgb(var(--v-theme-primary));
+  font-weight: 600;
+}
 </style>
