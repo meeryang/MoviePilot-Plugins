@@ -117,6 +117,24 @@
           </div>
         </div>
 
+        <!-- 站点筛选与 TOP N / 区间：置于 8 个数据框下方 -->
+        <div v-if="showTraffic" class="dm-pt__filters">
+          <div class="dm-pt__chips">
+            <button v-for="c in siteChips" :key="'c' + c.name" type="button"
+                    class="dm-pt__chip" :class="{ 'is-on': selectedSites.includes(c.name) }"
+                    @click="toggleSite(c.name)">
+              <i :style="{ background: c.color }" /><span class="dm-pt__lbl">{{ c.head }}<em v-if="c.tail" class="dm-pt__fade">{{ c.tail }}</em></span>
+            </button>
+          </div>
+          <div class="dm-pt__seg">
+            <button v-for="n in [3, 5, 10]" :key="'n' + n" type="button"
+                    class="dm-pt__segbtn" :class="{ 'is-on': topN === n }" @click="setTopN(n)">TOP{{ n }}</button>
+            <span class="dm-pt__segdiv" />
+            <button v-for="d in [7, 15, 30]" :key="'r' + d" type="button"
+                    class="dm-pt__segbtn" :class="{ 'is-on': rangeDays === d }" @click="setRange(d)">{{ d }}天</button>
+          </div>
+        </div>
+
         <!-- ② 三层圆环（外环=上传 / 中环=下载 / 内圈=数值）+ TOP6 站点 -->
         <div v-if="showTraffic" class="dm-pt__block">
           <div class="dm-pt__block-title">今日站点流量占比</div>
@@ -264,23 +282,6 @@
               </div>
             </div>
             <div v-else class="dm-pt__empty">暂无历史流量数据</div>
-          </div>
-        </div>
-
-        <div v-if="showTraffic" class="dm-pt__filters">
-          <div class="dm-pt__chips">
-            <button v-for="c in siteChips" :key="'c' + c.name" type="button"
-                    class="dm-pt__chip" :class="{ 'is-on': selectedSites.includes(c.name) }"
-                    @click="toggleSite(c.name)">
-              <i :style="{ background: c.color }" /><span class="dm-pt__lbl">{{ c.head }}<em v-if="c.tail" class="dm-pt__fade">{{ c.tail }}</em></span>
-            </button>
-          </div>
-          <div class="dm-pt__seg">
-            <button v-for="n in [3, 5, 10]" :key="'n' + n" type="button"
-                    class="dm-pt__segbtn" :class="{ 'is-on': topN === n }" @click="setTopN(n)">TOP{{ n }}</button>
-            <span class="dm-pt__segdiv" />
-            <button v-for="d in [7, 15, 30]" :key="'r' + d" type="button"
-                    class="dm-pt__segbtn" :class="{ 'is-on': rangeDays === d }" @click="setRange(d)">{{ d }}天</button>
           </div>
         </div>
 
