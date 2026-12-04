@@ -1,128 +1,148 @@
 <template>
   <div class="dm-page">
-    <!-- 顶部 -->
-    <div class="dm-head">
-      <div class="dm-h1">
-        <span class="dm-dot" />
-        增强下载管理
-      </div>
-      <div class="dm-spd">
-        <span class="dl">↓ {{ fmtSpeed(chipCounts.dlspeed) }}</span>
-        <span class="ul">↑ {{ fmtSpeed(chipCounts.upspeed) }}</span>
-      </div>
-      <div class="dm-flex" />
-      <button class="dm-btn" :disabled="filling" @click="fillPosters">
-        {{ filling ? '补全中…' : '补全封面' }}
-      </button>
-      <button class="dm-btn" :class="{ spin: loading }" @click="refresh(true)">
-        {{ loading ? '刷新中…' : '刷新' }}
-      </button>
+    <!-- 顶部板块切换：下载监控 / 流量分布 / 站点数据（内容居中） -->
+    <div class="dm-tabs">
+      <button class="dm-tab" :class="{ on: tab === 'download' }" @click="tab = 'download'">下载监控</button>
+      <button class="dm-tab" :class="{ on: tab === 'traffic' }" @click="tab = 'traffic'">流量分布</button>
+      <button class="dm-tab" :class="{ on: tab === 'sites' }" @click="tab = 'sites'">站点数据</button>
     </div>
 
-    <!-- 筛选栏 -->
-    <div class="dm-bar">
-      <div class="dm-selwrap">
-        <button class="dm-sel" @click="dlOpen = !dlOpen">
-          下载器：{{ selDl === 'all' ? '全部' : selDl }} ▾
+    <!-- ① 下载监控：原有内容保持不变 -->
+    <div v-show="tab === 'download'">
+      <!-- 顶部 -->
+      <div class="dm-head">
+        <div class="dm-h1">
+          <span class="dm-dot" />
+          增强下载管理
+        </div>
+        <div class="dm-spd">
+          <span class="dl">↓ {{ fmtSpeed(chipCounts.dlspeed) }}</span>
+          <span class="ul">↑ {{ fmtSpeed(chipCounts.upspeed) }}</span>
+        </div>
+        <div class="dm-flex" />
+        <button class="dm-btn" :disabled="filling" @click="fillPosters">
+          {{ filling ? '补全中…' : '补全封面' }}
         </button>
-        <div v-if="dlOpen" class="dm-menu" :style="{ background: menuBg, color: menuFg }">
-          <div class="dm-mi" @click="selDl = 'all'; dlOpen = false">
-            <span class="dm-ln">全部下载器</span><span class="dm-lc">{{ rows.length }}</span>
-          </div>
-          <div v-for="d in dlItems" :key="d.name" class="dm-mi" @click="selDl = d.name; dlOpen = false">
-            <span class="dm-ln">{{ d.name }}<span v-if="!d.ok" class="dm-err">· 取任务失败</span></span>
-            <span class="dm-lc">{{ d.count }}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="dm-selwrap">
-        <button class="dm-sel" @click="selOpen = !selOpen">
-          标签：{{ selLabels.length ? selLabels.length + ' 项' : '全部' }} ▾
+        <button class="dm-btn" :class="{ spin: loading }" @click="refresh(true)">
+          {{ loading ? '刷新中…' : '刷新' }}
         </button>
-        <div v-if="selOpen" class="dm-menu" :style="{ background: menuBg, color: menuFg }">
-          <div class="dm-mi" @click="clearLabels">标签：全部</div>
-          <label v-for="l in labelItems" :key="l[0]" class="dm-mi">
-            <input type="checkbox" :value="l[0]" v-model="selLabels" />
-            <span class="dm-ln">{{ l[0] }}</span>
-            <span class="dm-lc">{{ l[1] }}</span>
-          </label>
+      </div>
+
+      <!-- 筛选栏 -->
+      <div class="dm-bar">
+        <div class="dm-selwrap">
+          <button class="dm-sel" @click="dlOpen = !dlOpen">
+            下载器：{{ selDl === 'all' ? '全部' : selDl }} ▾
+          </button>
+          <div v-if="dlOpen" class="dm-menu" :style="{ background: menuBg, color: menuFg }">
+            <div class="dm-mi" @click="selDl = 'all'; dlOpen = false">
+              <span class="dm-ln">全部下载器</span><span class="dm-lc">{{ rows.length }}</span>
+            </div>
+            <div v-for="d in dlItems" :key="d.name" class="dm-mi" @click="selDl = d.name; dlOpen = false">
+              <span class="dm-ln">{{ d.name }}<span v-if="!d.ok" class="dm-err">· 取任务失败</span></span>
+              <span class="dm-lc">{{ d.count }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="dm-selwrap">
+          <button class="dm-sel" @click="selOpen = !selOpen">
+            标签：{{ selLabels.length ? selLabels.length + ' 项' : '全部' }} ▾
+          </button>
+          <div v-if="selOpen" class="dm-menu" :style="{ background: menuBg, color: menuFg }">
+            <div class="dm-mi" @click="clearLabels">标签：全部</div>
+            <label v-for="l in labelItems" :key="l[0]" class="dm-mi">
+              <input type="checkbox" :value="l[0]" v-model="selLabels" />
+              <span class="dm-ln">{{ l[0] }}</span>
+              <span class="dm-lc">{{ l[1] }}</span>
+            </label>
+          </div>
+        </div>
+
+        <button class="dm-sort" @click="cycleSort">{{ sortText }}</button>
+
+        <button
+          v-for="c in chips"
+          :key="c.k"
+          class="dm-chip"
+          :class="{ on: state === c.k }"
+          @click="state = c.k"
+        >
+          {{ c.t }}<span class="dm-n">{{ c.n }}</span>
+        </button>
+
+        <input v-model="kw" class="dm-input" placeholder="搜索标题…" />
+        <span class="dm-cnt">已筛选 {{ filtered.length }} / 共 {{ rows.length }} 条</span>
+      </div>
+
+      <!-- 批量操作 -->
+      <div v-if="sel.size" class="dm-batch">
+        已选 {{ sel.size }} 个
+        <button class="dm-btn" @click="act('pause', [...sel])">暂停</button>
+        <button class="dm-btn" @click="act('resume', [...sel])">开始</button>
+        <button class="dm-btn danger" @click="act('delete', [...sel])">删除</button>
+        <button class="dm-btn" @click="sel.clear(); selTick++">取消选择</button>
+      </div>
+
+      <!-- 卡片列表 -->
+      <div class="dm-grid">
+        <div v-for="r in filtered" :key="r.hash" class="dm-card" :class="{ picked: sel.has(r.hash) }">
+          <div class="dm-poster" :style="posterStyle(r)">
+            <span v-if="!r.poster" class="dm-ph">无封面</span>
+          </div>
+          <div class="dm-body">
+            <div class="dm-row1">
+              <span class="dm-title" :title="r.name">{{ r.name }}</span>
+              <span class="dm-state" :class="'st-' + r.state">{{ r.state_text }}</span>
+            </div>
+            <div class="dm-tags">
+              <span class="dm-tag dlr">{{ r.downloader }}</span>
+              <span v-for="t in r.labels" :key="t" class="dm-tag" @click="toggleLabel(t)">{{ t }}</span>
+            </div>
+            <div class="dm-prog">
+              <div class="dm-bar-in" :style="{ width: r.progress + '%' }" :class="{ done: r.progress >= 99.9 }" />
+            </div>
+            <div class="dm-meta">
+              <span>{{ r.progress.toFixed(1) }}%</span>
+              <span>{{ fmtSize(r.size) }}</span>
+              <span v-if="r.dlspeed">↓ {{ fmtSpeed(r.dlspeed) }}</span>
+              <span v-if="r.upspeed">↑ {{ fmtSpeed(r.upspeed) }}</span>
+              <span>分享率 {{ r.ratio }}</span>
+              <span>{{ fmtDate(r.added_on) }}</span>
+            </div>
+            <div class="dm-ops">
+              <button class="dm-btn" @click="togglePick(r.hash)">{{ sel.has(r.hash) ? '取消' : '选择' }}</button>
+              <button v-if="r.state === 'paused'" class="dm-btn" @click="act('resume', [r.hash])">开始</button>
+              <button v-else class="dm-btn" @click="act('pause', [r.hash])">暂停</button>
+              <button class="dm-btn danger" @click="act('delete', [r.hash])">删除</button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <button class="dm-sort" @click="cycleSort">{{ sortText }}</button>
+      <div v-if="!filtered.length" class="dm-empty">
+        {{ rows.length ? '没有符合筛选条件的任务' : '暂无任务（检查下载器是否连通）' }}
+      </div>
 
-      <button
-        v-for="c in chips"
-        :key="c.k"
-        class="dm-chip"
-        :class="{ on: state === c.k }"
-        @click="state = c.k"
-      >
-        {{ c.t }}<span class="dm-n">{{ c.n }}</span>
-      </button>
-
-      <input v-model="kw" class="dm-input" placeholder="搜索标题…" />
-      <span class="dm-cnt">已筛选 {{ filtered.length }} / 共 {{ rows.length }} 条</span>
-    </div>
-
-    <!-- 批量操作 -->
-    <div v-if="sel.size" class="dm-batch">
-      已选 {{ sel.size }} 个
-      <button class="dm-btn" @click="act('pause', [...sel])">暂停</button>
-      <button class="dm-btn" @click="act('resume', [...sel])">开始</button>
-      <button class="dm-btn danger" @click="act('delete', [...sel])">删除</button>
-      <button class="dm-btn" @click="sel.clear(); selTick++">取消选择</button>
-    </div>
-
-    <!-- 卡片列表 -->
-    <div class="dm-grid">
-      <div v-for="r in filtered" :key="r.hash" class="dm-card" :class="{ picked: sel.has(r.hash) }">
-        <div class="dm-poster" :style="posterStyle(r)">
-          <span v-if="!r.poster" class="dm-ph">无封面</span>
-        </div>
-        <div class="dm-body">
-          <div class="dm-row1">
-            <span class="dm-title" :title="r.name">{{ r.name }}</span>
-            <span class="dm-state" :class="'st-' + r.state">{{ r.state_text }}</span>
-          </div>
-          <div class="dm-tags">
-            <span class="dm-tag dlr">{{ r.downloader }}</span>
-            <span v-for="t in r.labels" :key="t" class="dm-tag" @click="toggleLabel(t)">{{ t }}</span>
-          </div>
-          <div class="dm-prog">
-            <div class="dm-bar-in" :style="{ width: r.progress + '%' }" :class="{ done: r.progress >= 99.9 }" />
-          </div>
-          <div class="dm-meta">
-            <span>{{ r.progress.toFixed(1) }}%</span>
-            <span>{{ fmtSize(r.size) }}</span>
-            <span v-if="r.dlspeed">↓ {{ fmtSpeed(r.dlspeed) }}</span>
-            <span v-if="r.upspeed">↑ {{ fmtSpeed(r.upspeed) }}</span>
-            <span>分享率 {{ r.ratio }}</span>
-            <span>{{ fmtDate(r.added_on) }}</span>
-          </div>
-          <div class="dm-ops">
-            <button class="dm-btn" @click="togglePick(r.hash)">{{ sel.has(r.hash) ? '取消' : '选择' }}</button>
-            <button v-if="r.state === 'paused'" class="dm-btn" @click="act('resume', [r.hash])">开始</button>
-            <button v-else class="dm-btn" @click="act('pause', [r.hash])">暂停</button>
-            <button class="dm-btn danger" @click="act('delete', [r.hash])">删除</button>
-          </div>
-        </div>
+      <div class="dm-foot">
+        <span>{{ msg }}</span>
       </div>
     </div>
 
-    <div v-if="!filtered.length" class="dm-empty">
-      {{ rows.length ? '没有符合筛选条件的任务' : '暂无任务（检查下载器是否连通）' }}
-    </div>
+    <!-- ② 流量分布：复用 Dashboard 的图表区块 -->
+    <Dashboard v-if="tab === 'traffic'" mode="traffic" />
 
-    <div class="dm-foot">
-      <span>{{ msg }}</span>
-    </div>
+    <!-- ③ 站点数据：复用 Dashboard 的明细表区块 -->
+    <Dashboard v-if="tab === 'sites'" mode="sites" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import Dashboard from './Dashboard.vue'
+
+// 顶部板块：download=下载监控 / traffic=流量分布 / sites=站点数据
+const tab = ref<'download' | 'traffic' | 'sites'>('download')
 
 const API = '/api/v1/plugin/DownloadMonitor'
 const selOpen = ref(false)
@@ -460,4 +480,14 @@ watch(state, () => { selTick.value++ })
 .dm-ops .dm-btn { height: 26px; padding: 5px 10px; font-size: 12px; }
 .dm-empty { text-align: center; opacity: .55; padding: 40px 0; font-size: 13px; }
 .dm-foot { margin-top: 10px; font-size: 11px; opacity: .5; }
+/* 顶部分板块 tab：整行居中 */
+.dm-tabs { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0 0 14px; }
+.dm-tab {
+  min-width: 108px; height: 32px; padding: 0 18px; font: inherit; font-size: 13px;
+  border-radius: 8px; border: 1px solid rgba(148,163,184,.35);
+  background: transparent; color: inherit; cursor: pointer; opacity: .72;
+  transition: background .18s, opacity .18s, border-color .18s;
+}
+.dm-tab:hover { opacity: 1; border-color: rgba(59,130,246,.55); }
+.dm-tab.on { opacity: 1; background: #3b82f6; border-color: #3b82f6; color: #fff; font-weight: 600; }
 </style>

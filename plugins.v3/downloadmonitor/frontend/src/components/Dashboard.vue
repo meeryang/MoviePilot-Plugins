@@ -1,0 +1,1201 @@
+<template>
+  <div class="dm-dash">
+    <div class="dm-dash__surface">
+      <!-- 头部：标题 + 右侧网速（原刷新按钮位置，靠右；与标题同一水平中线） -->
+      <div v-if="showDown" class="dm-dash__head">
+        <div class="dm-dash__head-copy">
+          <div class="dm-dash__title">下载任务监控</div>
+          <div class="dm-dash__subtitle">Download Monitor</div>
+        </div>
+        <div class="dm-dash__right">
+          <div class="dm-dash__speed">
+            <span class="dm-dash__spd dl"><b>下载</b><em>DL</em>↓ {{ fmtSpeed(stat.dlspeed) }}</span>
+            <span class="dm-dash__spd ul"><b>上传</b><em>UL</em>↑ {{ fmtSpeed(stat.upspeed) }}</span>
+          </div>
+          <span class="dm-dash__updated">Updated {{ updatedAt || '—' }}</span>
+        </div>
+      </div>
+
+      <!-- 失败提示：距上次成功超过 10 分钟才出现 -->
+      <div v-if="showDown && showErr" class="dm-dash__notice" role="alert">
+        {{ err }}<template v-if="loaded">（显示的是上次成功获取的数据）</template>
+      </div>
+
+      <!-- 统计格：一行 4 个，数字居中 -->
+      <div v-if="showDown" class="dm-dash__metrics">
+        <div class="dm-dash__metric">
+          <div class="dm-dash__metric-label">任务总数</div>
+          <div class="dm-dash__metric-value">{{ loaded ? stat.all : '—' }}</div>
+        </div>
+        <div class="dm-dash__metric">
+          <div class="dm-dash__metric-label">下载中</div>
+          <div class="dm-dash__metric-value green">{{ loaded ? stat.downloading : '—' }}</div>
+        </div>
+        <div class="dm-dash__metric">
+          <div class="dm-dash__metric-label">做种中</div>
+          <div class="dm-dash__metric-value blue">{{ loaded ? stat.seeding : '—' }}</div>
+        </div>
+        <div class="dm-dash__metric">
+          <div class="dm-dash__metric-label">已暂停</div>
+          <div class="dm-dash__metric-value grey">{{ loaded ? stat.paused : '—' }}</div>
+        </div>
+      </div>
+
+      <!-- 下载器明细：固定在榜单滚动区之上 -->
+      <div v-if="showDown && dlView.length" class="dm-dash__dltable">
+          <div class="dm-dash__dlrow dm-dash__dlrow--head">
+            <span>下载器名称</span>
+            <span>任务总数</span>
+            <span>下载中</span>
+            <span>上传中</span>
+            <span>做种中</span>
+            <span>已暂停</span>
+          </div>
+          <div v-for="d in dlView" :key="d.name" class="dm-dash__dlrow">
+            <span class="dm-dash__dlname" :class="{ bad: !d.ok }" :title="d.name">
+              <i class="dm-dash__tag" :style="{ background: dlColor(d.name) }" />{{ d.name }}<template v-if="!d.ok">（连接失败）</template>
+            </span>
+            <span>{{ d.ok ? d.all : '—' }}</span>
+            <span>{{ d.ok ? d.downloading : '—' }}</span>
+            <span>{{ d.ok ? d.uploading : '—' }}</span>
+            <span>{{ d.ok ? d.seeding : '—' }}</span>
+            <span>{{ d.ok ? d.paused : '—' }}</span>
+          </div>
+        </div>
+
+      <!-- 可上下滑动的榜单区：固定高度刚好展示 3 条下载 + 3 条上传，超出滑动 -->
+      <div v-if="showDown" class="dm-dash__scroll" tabindex="0">
+        <!-- 正在下载 TOP10（按下载速度降序，速度大在前） -->
+        <div v-if="downView.length" class="dm-dash__list">
+          <div class="dm-dash__sub">正在下载 TOP{{ downView.length }}</div>
+          <div v-for="r in downView" :key="'d' + r.hash" class="dm-dash__row">
+            <span class="dm-dash__name" :title="r.name"><i class="dm-dash__tag" :style="{ background: dlColor(r.downloader) }" />{{ shortName(r.name) }}</span>
+            <span class="dm-dash__pct">{{ Number(r.progress || 0).toFixed(1) }}%</span>
+            <span class="dm-dash__bar"><i :style="{ width: Math.min(Number(r.progress || 0), 100) + '%' }" /></span>
+            <span class="dm-dash__sp dl">{{ fmtSpeed(r.dlspeed) }}</span>
+          </div>
+        </div>
+
+        <!-- 正在上传 TOP10（按上传速度降序，速度大在前） -->
+        <div v-if="upView.length" class="dm-dash__list">
+          <div class="dm-dash__sub">正在上传 TOP{{ upView.length }}</div>
+          <div v-for="r in upView" :key="'u' + r.hash" class="dm-dash__row">
+            <span class="dm-dash__name" :title="r.name"><i class="dm-dash__tag" :style="{ background: dlColor(r.downloader) }" />{{ shortName(r.name) }}</span>
+            <span class="dm-dash__pct">R' {{ fmtRatio(r.ratio) }}</span>
+            <span class="dm-dash__bar up"><i :style="upBarStyle(r)" /></span>
+            <span class="dm-dash__sp ul">{{ fmtSpeed(r.upspeed) }}</span>
+          </div>
+        </div>
+
+        <div v-if="loaded && !downView.length && !upView.length" class="dm-dash__empty">
+          当前没有下载或上传中的任务
+        </div>
+      </div>
+      <!-- ================= PT 站点数据（新增区块，上方内容未改动） ================= -->
+      <div class="dm-pt">
+        <div class="dm-pt__head">
+          <span class="dm-pt__title">PT站点数据</span>
+          <span class="dm-pt__updated">Updated {{ siteUpdated || '—' }}</span>
+        </div>
+
+        <div v-if="siteErr" class="dm-dash__notice">{{ siteErr }}</div>
+
+        <!-- ① 8 个数据版块：2 行 × 4 -->
+        <div v-if="showTraffic" class="dm-pt__grid">
+          <div v-for="c in siteCards" :key="c.label" class="dm-pt__cell">
+            <div class="dm-pt__cell-label">{{ c.label }}</div>
+            <div class="dm-pt__cell-value">{{ c.value }}</div>
+          </div>
+        </div>
+
+        <!-- ② 三层圆环（外环=上传 / 中环=下载 / 内圈=数值）+ TOP6 站点 -->
+        <div v-if="showTraffic" class="dm-pt__block">
+          <div class="dm-pt__block-title">今日站点流量占比</div>
+          <div class="dm-pt__pies">
+          <div class="dm-pt__pie-box">
+            <div class="dm-pt__donut">
+              <svg class="dm-pt__donut-svg" viewBox="0 0 140 140">
+                <circle v-for="seg in donut.up" :key="'u' + seg.key" cx="70" cy="70" :r="60"
+                        class="dm-pt__ring" :stroke="seg.color"
+                        :stroke-dasharray="seg.dash" :stroke-dashoffset="seg.offset"
+                        transform="rotate(-90 70 70)" />
+                <circle v-for="seg in donut.down" :key="'d' + seg.key" cx="70" cy="70" :r="RING_DOWN_R"
+                        class="dm-pt__ring" :stroke="seg.color"
+                        :stroke-dasharray="seg.dash" :stroke-dashoffset="seg.offset"
+                        transform="rotate(-90 70 70)" />
+              </svg>
+              <div class="dm-pt__donut-hole">
+                <span class="dm-pt__hole-row"><em class="is-up" aria-label="上传">▲</em><b>{{ pieUpNum }}</b><i>GB</i></span>
+                <span class="dm-pt__hole-line" />
+                <span class="dm-pt__hole-row"><em class="is-down" aria-label="下载">▼</em><b>{{ pieDownNum }}</b><i>GB</i></span>
+              </div>
+            </div>
+            <div class="dm-pt__ring-legend"><span>外环 上传</span><span>内环 下载</span></div>
+          </div>
+          <div class="dm-pt__top6">
+            <div v-for="t in top6" :key="t.name" class="dm-pt__top6-item">
+              <span class="dm-pt__top6-name"><i :style="{ background: t.color }" />{{ t.name }}</span>
+              <span class="dm-pt__top6-val"><b class="g">{{ toGb(t.today_up) }}</b><i>GB</i><span class="sep">/</span><b class="b">{{ toGb(t.today_down) }}</b><i>GB</i></span>
+            </div>
+            <div v-if="!top6.length" class="dm-pt__empty">暂无今日流量</div>
+          </div>
+          </div>
+        </div>
+
+        <!-- ③ 两张折线图：近 7 日各站点趋势（线色 = 站点圆点色） -->
+        <div v-if="showTraffic" class="dm-pt__pair">
+          <div class="dm-pt__box">
+            <div class="dm-pt__cap">近 {{ rangeDays }} 日上传 · 各站点</div>
+            <div class="dm-pt__chart">
+              <div class="dm-pt__tags">
+                <span v-for="l in week.upLabels" :key="'ul' + l.name" class="dm-pt__tag"
+                      :class="{ 'is-focus': focusSite === l.name, 'is-dim': l.dim }"
+                      :style="{ top: l.pct + '%' }" @click="toggleFocus(l.name)">
+                  <i :style="{ background: l.color }" /><span class="dm-pt__lbl">{{ l.head }}<em v-if="l.tail" class="dm-pt__fade">{{ l.tail }}</em></span>
+                </span>
+              </div>
+              <div class="dm-pt__ylab">
+                <span v-for="(a, i) in week.upAxis" :key="'uy' + i" :style="{ top: a.pct + '%' }">{{ a.v }}</span>
+              </div>
+              <div class="dm-pt__plot">
+                <div class="dm-pt__canvas">
+                  <svg class="dm-pt__svg" viewBox="0 0 220 68" preserveAspectRatio="none">
+                    <line v-for="(a, i) in week.upAxis" :key="'gy' + i" x1="0" :y1="a.y" x2="214" :y2="a.y" class="dm-pt__gridline" />
+                    <line v-for="(t, i) in week.ticks" :key="'gx' + i" :x1="t.x" y1="0" :x2="t.x" y2="68" class="dm-pt__gridline" />
+                    <path v-for="s in week.upLines" :key="'u' + s.name" :d="s.path" class="dm-pt__path"
+                          :style="{ stroke: s.color, opacity: s.dim ? 0.15 : 1 }" />
+                  </svg>
+                </div>
+                <div class="dm-pt__xaxis"><span class="dm-pt__unit">GB/日期</span><span v-for="(t, i) in week.ticks" :key="'ud' + i">{{ t.label }}</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="dm-pt__box">
+            <div class="dm-pt__cap">近 {{ rangeDays }} 日下载 · 各站点</div>
+            <div class="dm-pt__chart">
+              <div class="dm-pt__tags">
+                <span v-for="l in week.downLabels" :key="'dl' + l.name" class="dm-pt__tag"
+                      :class="{ 'is-focus': focusSite === l.name, 'is-dim': l.dim }"
+                      :style="{ top: l.pct + '%' }" @click="toggleFocus(l.name)">
+                  <i :style="{ background: l.color }" /><span class="dm-pt__lbl">{{ l.head }}<em v-if="l.tail" class="dm-pt__fade">{{ l.tail }}</em></span>
+                </span>
+              </div>
+              <div class="dm-pt__ylab">
+                <span v-for="(a, i) in week.downAxis" :key="'dy' + i" :style="{ top: a.pct + '%' }">{{ a.v }}</span>
+              </div>
+              <div class="dm-pt__plot">
+                <div class="dm-pt__canvas">
+                  <svg class="dm-pt__svg" viewBox="0 0 220 68" preserveAspectRatio="none">
+                    <line v-for="(a, i) in week.downAxis" :key="'gy2' + i" x1="0" :y1="a.y" x2="214" :y2="a.y" class="dm-pt__gridline" />
+                    <line v-for="(t, i) in week.ticks" :key="'gx2' + i" :x1="t.x" y1="0" :x2="t.x" y2="68" class="dm-pt__gridline" />
+                    <path v-for="s in week.downLines" :key="'d' + s.name" :d="s.path" class="dm-pt__path"
+                          :style="{ stroke: s.color, opacity: s.dim ? 0.15 : 1 }" />
+                  </svg>
+                </div>
+                <div class="dm-pt__xaxis"><span class="dm-pt__unit">GB/日期</span><span v-for="(t, i) in week.ticks" :key="'dd' + i">{{ t.label }}</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="dm-pt__filters">
+          <div class="dm-pt__chips">
+            <button v-for="c in siteChips" :key="'c' + c.name" type="button"
+                    class="dm-pt__chip" :class="{ 'is-on': selectedSites.includes(c.name) }"
+                    @click="toggleSite(c.name)">
+              <i :style="{ background: c.color }" /><span class="dm-pt__lbl">{{ c.head }}<em v-if="c.tail" class="dm-pt__fade">{{ c.tail }}</em></span>
+            </button>
+          </div>
+          <div class="dm-pt__seg">
+            <button v-for="n in [3, 5, 10]" :key="'n' + n" type="button"
+                    class="dm-pt__segbtn" :class="{ 'is-on': topN === n }" @click="setTopN(n)">TOP{{ n }}</button>
+            <span class="dm-pt__segdiv" />
+            <button v-for="d in [7, 15, 30]" :key="'r' + d" type="button"
+                    class="dm-pt__segbtn" :class="{ 'is-on': rangeDays === d }" @click="setRange(d)">{{ d }}天</button>
+          </div>
+        </div>
+
+        <!-- ④ 站点数据明细：默认 5 行高度，可下拉展开更多（超出滚动） -->
+        <div v-if="showSites" class="dm-pt__table">
+          <div class="dm-pt__tbody">
+            <div class="dm-pt__trow dm-pt__trow--head">
+              <span>站点</span><span>累计上传</span><span>累计下载</span><span>今日上传</span><span>今日下载</span>
+              <span>分享率</span><span>魔力</span><span>预估时魔</span><span>做种积分</span><span>做种数</span><span>做种体积</span>
+            </div>
+            <div v-for="s in siteRows" :key="s.domain" class="dm-pt__trow" :title="s.domain">
+              <span class="dm-pt__site" :title="s.name">
+                <i class="dm-dash__tag" :style="{ background: dlColor(s.name) }" /><span
+                  class="dm-pt__lbl dm-pt__lbl--site">{{ String(s.name || '').slice(0, 3) }}<em
+                    v-if="String(s.name || '').length > 4" class="dm-pt__fade">{{ String(s.name).slice(3, 4) }}</em></span>
+              </span>
+              <span>{{ fmtSize(s.up) }}</span>
+              <span>{{ fmtSize(s.down) }}</span>
+              <span class="g">{{ fmtSize(s.today_up) }}</span>
+              <span class="b">{{ fmtSize(s.today_down) }}</span>
+              <span>{{ s.ratio == null ? '—' : Number(s.ratio).toFixed(2) }}</span>
+              <span>{{ fmtNum(s.bonus) }}</span>
+              <span>{{ s.est_hourly == null ? '—' : fmtNum(s.est_hourly) }}</span>
+              <span>{{ s.seed_points == null ? '—' : fmtNum(s.seed_points) }}</span>
+              <span>{{ s.seeding }}</span>
+              <span>{{ fmtSize(s.seeding_size) }}</span>
+            </div>
+            <div v-if="!siteRows.length" class="dm-pt__empty">暂无站点数据</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+
+const props = defineProps({
+  api: { type: Object, default: () => ({}) },
+  config: { type: Object, default: () => ({}) },
+  pluginId: { type: String, default: 'DownloadMonitor' },
+  sourcePluginId: { type: String, default: '' },
+  nativeSubscribe: { type: Function, default: null },
+  allowRefresh: { type: Boolean, default: true },
+  // 'full' 原样 | 'download' 仅下载区 | 'traffic' 仅流量图表 | 'sites' 仅站点明细表
+  mode: { type: String, default: 'full' },
+})
+
+// 分区显示开关：供 Page.vue 的 tab 复用同一组件、只显示对应内容
+const showDown = computed(() => props.mode !== 'traffic' && props.mode !== 'sites')
+const showTraffic = computed(() => props.mode !== 'download' && props.mode !== 'sites')
+const showSites = computed(() => props.mode !== 'download' && props.mode !== 'traffic')
+
+const API = '/api/v1/plugin/'
+const TOP_N = 10
+const CACHE_KEY = 'dm-dash-cache-v2'
+const ERR_GRACE_MS = 10 * 60 * 1000      // 10 分钟内取数失败不提示
+
+/* ---------- 本地快照：宿主重挂组件时立即还原，刷新过程不出现空白/归零 ---------- */
+function readCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null')
+    if (c && typeof c === 'object' && c.stat) return c
+  } catch { /* ignore */ }
+  return null
+}
+const cache = readCache()
+
+const loading = ref(false)        // 仅内部使用，界面无刷新按钮
+const loaded = ref(!!cache)
+const err = ref('')
+const nowTs = ref(Date.now())
+const lastOkTs = ref(Number(cache?.lastOkTs || 0))
+const updatedAt = ref(cache?.updatedAt || '')
+const downloaders = ref(cache?.downloaders || [])
+const rows = ref([])              // 原始行只留内存，不落盘
+const stat = ref(cache?.stat || { all: 0, downloading: 0, seeding: 0, paused: 0, dlspeed: 0, upspeed: 0 })
+const snapDown = ref(cache?.downTop || [])
+const snapUp = ref(cache?.upTop || [])
+const snapDl = ref(cache?.dlRows || [])
+let timer = null
+
+/* 只有「距上次成功超过 10 分钟」才显示失败提示 */
+const showErr = computed(() =>
+  !!err.value && (!lastOkTs.value || nowTs.value - lastOkTs.value > ERR_GRACE_MS)
+)
+
+function getToken() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const v = localStorage.getItem(localStorage.key(i) || '') || ''
+      if (v.startsWith('eyJ') && v.split('.').length === 3) return v
+      try {
+        const j = JSON.parse(v)
+        if (j && typeof j === 'object' && typeof j.token === 'string' && j.token) return j.token
+      } catch { /* 非 JSON 忽略 */ }
+    }
+  } catch { /* ignore */ }
+  const m = document.cookie.match(/(?:^|;\s*)(?:moviepilot|token|access_token)=([^;]+)/)
+  return m ? decodeURIComponent(m[1]) : ''
+}
+
+function slim(list) {
+  return list.map(r => ({
+    hash: r.hash, name: r.name, progress: r.progress, downloader: r.downloader || '',
+    dlspeed: r.dlspeed, upspeed: r.upspeed, ratio: r.ratio,
+  }))
+}
+
+/* 按某个速度字段降序取前 N（速度大在前） */
+function pickBy(list, field) {
+  return slim(
+    list
+      .filter(r => Number(r[field] || 0) > 0)
+      .sort((a, b) => Number(b[field] || 0) - Number(a[field] || 0))
+      .slice(0, TOP_N)
+  )
+}
+
+/* 每个下载器一行：任务总数 / 下载中 / 上传中 / 做种中 / 已暂停 */
+function buildDlRows(list, dls) {
+  const map = {}
+  list.forEach(r => {
+    const k = r.downloader || '未知'
+    const m = map[k] || (map[k] = { all: 0, downloading: 0, uploading: 0, seeding: 0, paused: 0 })
+    m.all++
+    if (r.state === 'downloading') m.downloading++
+    if (r.state === 'seeding') m.seeding++
+    if (r.state === 'paused') m.paused++
+    if (Number(r.upspeed || 0) > 0 && Number(r.dlspeed || 0) <= 0) m.uploading++
+  })
+  const named = (dls || []).map(d => d.name).filter(Boolean)
+  Object.keys(map).forEach(k => { if (!named.includes(k)) named.push(k) })
+  return named.map(n => {
+    const info = (dls || []).find(d => d.name === n)
+    const m = map[n] || { all: 0, downloading: 0, uploading: 0, seeding: 0, paused: 0 }
+    return { name: n, ok: info ? info.ok !== false : true, ...m }
+  })
+}
+
+function saveCache(nextStat, downList, upList, dlList) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({
+      stat: nextStat, updatedAt: updatedAt.value, lastOkTs: lastOkTs.value,
+      downloaders: downloaders.value, downTop: downList, upTop: upList, dlRows: dlList,
+    }))
+  } catch { /* 容量不足忽略 */ }
+}
+
+async function load(force = false) {
+  if (loading.value) return       // 静默轮询：不并发、不动已有数据
+  loading.value = true
+  nowTs.value = Date.now()
+  try {
+    const q = force ? '?force=1' : ''
+    const headers = {}
+    const tok = getToken()
+    if (tok) headers.Authorization = `Bearer ${tok}`
+    const r = await fetch(`${API}${props.pluginId || 'DownloadMonitor'}/torrents${q}`,
+      { headers, credentials: 'same-origin' })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    const d = await r.json()
+    const list = d.rows || []
+    // 拿到空数据时不清屏，避免刷新瞬间「数据丢失」
+    if (!list.length && loaded.value) {
+      err.value = '本次未取到任务数据，已保留上次结果'
+      return
+    }
+    downloaders.value = d.downloaders || []
+    const nextStat = d.stats || {
+      all: list.length,
+      downloading: list.filter(x => x.state === 'downloading').length,
+      seeding: list.filter(x => x.state === 'seeding').length,
+      paused: list.filter(x => x.state === 'paused').length,
+      dlspeed: list.reduce((s, x) => s + Number(x.dlspeed || 0), 0),
+      upspeed: list.reduce((s, x) => s + Number(x.upspeed || 0), 0),
+    }
+    const down = pickBy(list, 'dlspeed')
+    const up = pickBy(list, 'upspeed')
+    const dlRows = buildDlRows(list, downloaders.value)
+    rows.value = list
+    stat.value = nextStat
+    snapDown.value = down
+    snapUp.value = up
+    snapDl.value = dlRows
+    loaded.value = true
+    err.value = ''
+    lastOkTs.value = Date.now()
+    updatedAt.value = new Date().toLocaleTimeString()
+    saveCache(nextStat, down, up, dlRows)
+  } catch (e) {
+    err.value = `读取失败：${e?.message || e}`   // 只记错误，数值与列表全部保留
+  } finally {
+    loading.value = false
+  }
+}
+
+const downView = computed(() => (rows.value.length ? pickBy(rows.value, 'dlspeed') : snapDown.value))
+const upView = computed(() => (rows.value.length ? pickBy(rows.value, 'upspeed') : snapUp.value))
+const dlView = computed(() => (rows.value.length ? buildDlRows(rows.value, downloaders.value) : snapDl.value))
+
+/* 上传进度条：保留原蓝色底，分享率每 +1 覆盖一层明度更低的蓝；分享率 ≥10 整条转橙 */
+function upBarStyle(r) {
+  const pct = Math.min(Number(r.progress || 0), 100)
+  const ratio = Number(r.ratio || 0)
+  // 10 档蓝：A(1档 60%) B(2档 56%) C(3档 52%) … 每档 -4%，10档 24%；R'≥10 整条转橙
+  // 当前档颜色按分享率的小数部分从左侧逐渐覆盖，剩余部分保留上一档颜色
+  // 例：R'=0.2 → BBAAAAAAAA；R'=1.0 → BBBBBBBBBB；R'=1.3 → CCCBBBBBBB
+  if (ratio >= 10) return { width: pct + '%', backgroundColor: '#f59e0b' }
+  if (ratio <= 0) return { width: pct + '%', backgroundColor: 'hsl(217 91% 60%)' }
+  const t = Math.min(Math.floor(ratio) + 1, 9)              // 当前档位 1~9
+  const f = ratio >= 9 ? 1 : ratio - Math.floor(ratio)      // 当前档已覆盖比例
+  const cur = `hsl(217 91% ${60 - t * 4}%)`
+  const prev = `hsl(217 91% ${60 - (t - 1) * 4}%)`
+  if (f >= 1) return { width: pct + '%', backgroundColor: cur }
+  if (f <= 0) return { width: pct + '%', backgroundColor: prev }
+  // 两档颜色交界处插 1px 分隔线 rgb(20,0,90)，用于区分色段
+  const x = (f * 100).toFixed(2)
+  const SEP = 'rgba(255, 255, 255, .4)'   // 白色细线 40% 透明度：在 24%~60% 各档蓝上可辨又不抢眼
+  return {
+    width: pct + '%',
+    background: `linear-gradient(90deg, ${cur} 0 calc(${x}% - 0.5px), ${SEP} calc(${x}% - 0.5px), ${SEP} calc(${x}% + 0.5px), ${prev} calc(${x}% + 0.5px) 100%)`,
+  }
+}
+
+/* 下载器色标：同一下载器恒定同色、新增下载器自动分配；明度与下载绿/上传蓝同档 */
+function dlColor(name) {
+  const s = String(name || '')
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return `hsl(${(h >>> 0) % 360} 75% 50%)`
+}
+
+function shortName(n) {
+  const s = String(n || '')
+  return s.length > 40 ? s.slice(0, 40) + '…' : s
+}
+
+function fmtSpeed(v) {
+  const n = Number(v || 0)
+  if (n <= 0) return '0 B/s'
+  const u = ['B/s', 'KB/s', 'MB/s', 'GB/s']
+  let i = 0
+  let x = n
+  while (x >= 1024 && i < u.length - 1) { x /= 1024; i++ }
+  return `${x.toFixed(x >= 100 ? 0 : 1)} ${u[i]}`
+}
+
+function fmtRatio(v) {
+  const n = Number(v || 0)
+  if (!n) return '0.00'
+  return n >= 100 ? n.toFixed(0) : n.toFixed(2)
+}
+
+/* ================= PT 站点数据 ================= */
+/* 快照先读：保证组件重挂/刷新瞬间数据仍可见（与下载任务监控同一套防丢做法） */
+const PT_CACHE_KEY = 'dm-pt-cache-v1'
+function readPtCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(PT_CACHE_KEY) || 'null')
+    if (c && typeof c === 'object' && c.summary && Array.isArray(c.sites) && c.sites.length) return c
+  } catch { /* ignore */ }
+  return null
+}
+const ptCache = readPtCache()
+const ptLastOkTs = ref(Number(ptCache?.lastOkTs || 0))
+
+const siteLoaded = ref(!!ptCache)
+const siteErr = ref('')
+const siteUpdated = ref(ptCache?.updated || '')
+const siteSummary = ref(ptCache?.summary || {})
+const siteRows = ref(ptCache?.sites || [])
+const weekRaw = ref(ptCache?.weekRaw || ptCache?.week || { days: [], sites: [] })   // 原始序列（未经筛选）
+
+/* 折线图筛选状态（A 点击高亮 / B TOP N / C 站点多选 / D 时间范围），存本地不丢 */
+const PT_FILTER_KEY = 'dm-pt-filter-v1'
+function readFilter() {
+  try {
+    const f = JSON.parse(localStorage.getItem(PT_FILTER_KEY) || 'null')
+    if (f && typeof f === 'object') return f
+  } catch { /* ignore */ }
+  return {}
+}
+const savedFilter = readFilter()
+const topN = ref(Number(savedFilter.topN) || 10)
+const rangeDays = ref([7, 15, 30].includes(Number(savedFilter.rangeDays)) ? Number(savedFilter.rangeDays) : 7)
+const selectedSites = ref(Array.isArray(savedFilter.selectedSites) ? savedFilter.selectedSites : [])
+const focusSite = ref('')
+
+function saveFilter() {
+  try {
+    localStorage.setItem(PT_FILTER_KEY, JSON.stringify({
+      topN: topN.value, rangeDays: rangeDays.value, selectedSites: selectedSites.value,
+    }))
+  } catch { /* ignore */ }
+}
+function toggleSite(name) {
+  const list = [...selectedSites.value]
+  const index = list.indexOf(name)
+  if (index >= 0) list.splice(index, 1)
+  else list.push(name)
+  selectedSites.value = list
+  focusSite.value = ''
+  saveFilter()
+}
+function setTopN(n) { topN.value = n; saveFilter() }
+function setRange(n) {
+  if (rangeDays.value === n) return
+  rangeDays.value = n
+  saveFilter()
+  loadSite()
+}
+function toggleFocus(name) { focusSite.value = focusSite.value === name ? '' : name }
+
+const week = computed(() => buildWeek(weekRaw.value || {}))
+const ptdMap = ref({})          // PT 数据统计插件增强（预估时魔 / 做种积分），未装则为空
+let siteTimer = null
+
+function savePtCache() {
+  try {
+    if (!siteRows.value.length) return
+    localStorage.setItem(PT_CACHE_KEY, JSON.stringify({
+      summary: siteSummary.value, sites: siteRows.value,
+      weekRaw: weekRaw.value, updated: siteUpdated.value, lastOkTs: ptLastOkTs.value,
+    }))
+  } catch { /* 容量不足忽略 */ }
+}
+
+function fmtSize(v) {
+  const n = Number(v || 0)
+  if (!n) return '0 GB'
+  if (n >= 1099511627776) return (n / 1099511627776).toFixed(2) + ' TB'
+  if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'
+  if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'
+  return n + ' B'
+}
+
+function fmtNum(v) {
+  const n = Number(v || 0)
+  if (!n) return '0'
+  return n >= 10000 ? (n / 10000).toFixed(1) + '万' : n.toFixed(n >= 100 ? 0 : 1)
+}
+
+/* 8 个数据版块 */
+const siteCards = computed(() => {
+  const s = siteSummary.value || {}
+  return [
+    { label: '上传总量', value: fmtSize(s.up) },
+    { label: '下载总量', value: fmtSize(s.down) },
+    { label: '今日上传', value: fmtSize(s.today_up) },
+    { label: '今日下载', value: fmtSize(s.today_down) },
+    { label: '总做种数', value: s.seeding == null ? '—' : s.seeding },
+    { label: '总做种体积', value: fmtSize(s.seeding_size) },
+    { label: '站点数量', value: s.sites == null ? '—' : s.sites },
+    { label: '平均分享率', value: s.ratio == null ? '—' : Number(s.ratio).toFixed(2) },
+  ]
+})
+
+/* 三层圆环：外环=上传占比、中环=下载占比、内圈=数值
+   - 颜色统一取 dlColor(站点名)，与站点明细圆点、折线图线色完全一致
+   - 超过 6 站的尾部合并为「其他 N 站」；某方向全为 0 时该环画灰色底环 */
+const RING_UP_R = 60
+const RING_DOWN_R = 45             // 与外环间隙 1.5 单位（≈2px），原 43.5
+const TOP_SLOTS = 10               // 折线标签槽位数：不足 10 站时只留空下方
+const RING_GAP_DEG = 1.2          // 扇区之间的缝隙
+
+function ringSegments(field, radius) {
+  const rows = (siteRows.value || [])
+    .filter(r => Number(r[field] || 0) > 0)
+    .sort((a, b) => Number(b[field]) - Number(a[field]))
+  const total = rows.reduce((sum, r) => sum + Number(r[field] || 0), 0)
+  const circumference = 2 * Math.PI * radius
+  if (!total) {
+    return [{ key: 'zero', color: 'rgba(var(--v-theme-on-surface), .16)', dash: `${circumference} 0`, offset: '0' }]
+  }
+  const grouped = []
+  rows.slice(0, 6).forEach(r => grouped.push({ key: r.domain || r.name, color: dlColor(r.name), value: Number(r[field]) }))
+  const tail = rows.slice(6)
+  if (tail.length) {
+    grouped.push({ key: 'rest', color: 'rgba(150, 150, 160, .55)', value: tail.reduce((sum, r) => sum + Number(r[field] || 0), 0) })
+  }
+  const gap = (RING_GAP_DEG / 360) * circumference
+  let cursor = 0
+  return grouped.map(seg => {
+    const fraction = seg.value / total
+    const length = Math.max(fraction * circumference - gap, 0.6)
+    const item = {
+      key: seg.key,
+      color: seg.color,
+      dash: `${length.toFixed(2)} ${(circumference - length).toFixed(2)}`,
+      offset: (-cursor * circumference).toFixed(2),
+    }
+    cursor += fraction
+    return item
+  })
+}
+
+const donut = computed(() => ({
+  up: ringSegments('today_up', RING_UP_R),
+  down: ringSegments('today_down', RING_DOWN_R),
+}))
+
+/* 筛选 chips：折线序列里出现过的全部站点 */
+const siteChips = computed(() => {
+  const rows = weekRaw.value?.sites || []
+  return rows
+    .map(s => ({
+      name: s.name,
+      head: String(s.name || '').slice(0, 3),
+      tail: String(s.name || '').length > 4 ? String(s.name).slice(3, 4) : '',
+      color: dlColor(s.name),
+      total: (s.up || []).reduce((a, b) => a + Number(b || 0), 0) + (s.down || []).reduce((a, b) => a + Number(b || 0), 0),
+    }))
+    .sort((a, b) => b.total - a.total)
+})
+
+/* 折线图纵轴刻度：峰值 / 中值 / 0，参考「纵轴从 0 到该方向 7 日峰值」 */
+/* 纵轴刻度：5、10、15、20、25… 逐档增到当前最高值；档位太多时步长放大到好数字（5/10/25/50/100） */
+function axisScale(max) {
+  const m = Math.max(0, Number(max || 0))
+  const steps = [1, 2, 5, 10, 25, 50, 100, 200, 500, 1000]
+  let step = steps[steps.length - 1]
+  for (const st of steps) { if (Math.ceil(m / st) <= 5) { step = st; break } }
+  const n = Math.max(1, Math.ceil(m / step))
+  return { top: step * n, list: Array.from({ length: n }, (_, i) => (i + 1) * step) }
+}
+
+/* 饼心数值：数字粗体加大，GB 小号灰色 */
+function toGb(bytes) {
+  const n = Number(bytes || 0) / 1073741824
+  if (!n) return '0'
+  return n >= 100 ? n.toFixed(0) : n.toFixed(2)
+}
+const pieUpNum = computed(() => toGb(siteSummary.value.today_up))
+const pieDownNum = computed(() => toGb(siteSummary.value.today_down))
+
+/* 圆环右侧 TOP6：站点名 + 今日上传/下载（GB），色点与环上扇区同色 */
+const top6 = computed(() => {
+  const rows = [...(siteRows.value || [])]
+    .filter(r => Number(r.today_up || 0) + Number(r.today_down || 0) > 0)
+    .sort((a, b) => (Number(b.today_up) + Number(b.today_down)) - (Number(a.today_up) + Number(a.today_down)))
+    .slice(0, 6)
+  return rows.map(r => ({ ...r, color: dlColor(r.name) }))
+})
+
+/* 折线图：每个站点一条线，纵轴 0 → 该方向所有站点 7 日峰值；线色 = 站点名前的圆点色 */
+function buildWeek(src) {
+  const days = src.days || []
+  const perSite = src.sites || []
+  const W = 214, H = 68, pad = 4          // 右侧 34 单位留给站点名标签（4 字符 + 圆点）
+  const peak = (field) => Math.max(0, ...perSite.flatMap(s => (s[field] || []).map(Number)))
+  const maxUp = peak('up')
+  const maxDown = peak('down')
+  const upScale = axisScale(maxUp)
+  const downScale = axisScale(maxDown)
+  // 纵轴刻度（自顶向下：最高刻度在前），y/pct 供刻度列与网格线共用
+  const axisOf = (sc) => sc.list.map(v => {
+    const y = H - pad - (v / sc.top) * (H - pad * 2)
+    return { v, y, pct: (y / H) * 100 }
+  }).reverse()
+  // 平滑曲线（Catmull-Rom → 三次贝塞尔），转接处带弧度
+  const smoothPath = (pts) => {
+    if (!pts.length) return ''
+    if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`
+    const t = 0.18                     // 曲率（退回上一版：0.09 效果不理想）
+    let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i]
+      const p1 = pts[i]
+      const p2 = pts[i + 1]
+      const p3 = pts[i + 2] || p2
+      const clamp = (v) => Math.min(H - pad, Math.max(pad, v))
+      const c1x = p1.x + (p2.x - p0.x) * t, c1y = clamp(p1.y + (p2.y - p0.y) * t)
+      const c2x = p2.x - (p3.x - p1.x) * t, c2y = clamp(p2.y - (p3.y - p1.y) * t)
+      d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`
+    }
+    return d
+  }
+
+  const lines = (field, max) => perSite
+    .filter(s => (s[field] || []).some(v => Number(v) > 0))
+    // C 站点多选：选中集合为空 = 全部
+    .filter(s => !selectedSites.value.length || selectedSites.value.includes(s.name))
+    .map(s => ({ s, total: (s[field] || []).reduce((sum, v) => sum + Number(v || 0), 0) }))
+    .sort((a, b) => b.total - a.total)
+    // B TOP N
+    .slice(0, Math.max(Number(topN.value) || 10, 1))
+    .map(({ s }) => {
+      const values = (s[field] || []).map(v => Number(v || 0))
+      const pts = values.map((v, i) => ({
+        x: days.length > 1 ? (i / (days.length - 1)) * W : 0,
+        y: H - pad - (max > 0 ? (v / max) * (H - pad * 2) : 0),
+      }))
+      const lastY = pts.length ? pts[pts.length - 1].y : H - pad
+      // A 点击高亮：有焦点站时其余淡出
+      const dim = Boolean(focusSite.value) && focusSite.value !== s.name
+      return { name: s.name, color: dlColor(s.name), path: smoothPath(pts), lastY, dim }
+    })
+
+  // 标签列：自上而下均匀排列（第 1 个 = 流量最大，依次向下），与折线末端位置无关
+  const labels = (field, max) => {
+    const items = lines(field, max)     // 已按该方向 7 日累计降序
+    const TOP_PCT = 7                   // 顶部留白
+    // 槽距按「满 10 站」固定计算：不足 10 个时自上而下依次排列，只留空下方
+    const STEP_PCT = (100 - TOP_PCT * 2) / (TOP_SLOTS - 1)
+    return items.map((item, index) => {
+      const chars = String(item.name || '')
+      const pct = TOP_PCT + index * STEP_PCT
+      return {
+        name: item.name, color: item.color, dim: item.dim,
+        head: chars.slice(0, 3), tail: chars.length > 4 ? chars.slice(3, 4) : '',
+        pct,
+      }
+    })
+  }
+
+  // X 轴刻度：优先选「能被区间整除」的刻度数，让日期本身的间隔也均匀
+  //   7 天 → 7 个（每天）、15 天 → 8 个（每 2 天）、30 天 → 6 个（每 6 天，近似）
+  // 位置由 CSS grid 等分格决定，标签严格等距；这里再把「日期值间隔」也拉匀
+  const total = days.length
+  const pickTickCount = (n) => {
+    if (n <= 8) return n
+    for (const c of [6, 7, 8, 5]) if ((n - 1) % (c - 1) === 0) return c
+    return 6
+  }
+  const tickCount = pickTickCount(total)
+  const tickIndexes = tickCount > 1
+    ? Array.from({ length: tickCount }, (_, i) => Math.round((i * (total - 1)) / (tickCount - 1)))
+    : (total ? [0] : [])
+  const ticks = tickIndexes.map(i => ({ label: days[i], x: total > 1 ? (i / (total - 1)) * W : 0 }))
+
+  return {
+    days, ticks, maxUp, maxDown,
+    upAxis: axisOf(upScale), downAxis: axisOf(downScale),
+    upLines: lines('up', upScale.top), downLines: lines('down', downScale.top),
+    upLabels: labels('up', upScale.top), downLabels: labels('down', downScale.top),
+  }
+}
+
+function applyEnhance() {
+  const map = ptdMap.value || {}
+  siteRows.value = siteRows.value.map(r => ({ ...r, ...(map[r.name] || {}) }))
+}
+
+async function loadSite() {
+  try {
+    const headers = {}
+    const tok = getToken()
+    if (tok) headers.Authorization = `Bearer ${tok}`
+    const res = await fetch(`${API}${props.pluginId || 'DownloadMonitor'}/site?days=${rangeDays.value}`,
+      { headers, credentials: 'same-origin' })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = await res.json()
+    if (!data || data.success === false) throw new Error(data?.message || '返回异常')
+    // 空数据不清屏：保留上次结果，避免刷新瞬间「数据消失」
+    if (!(data.sites || []).length && siteRows.value.length) {
+      siteErr.value = '本次未取到站点数据，已保留上次结果'
+      return
+    }
+    siteSummary.value = data.summary || {}
+    siteRows.value = (data.sites || []).map(r => ({ ...r, ...((ptdMap.value || {})[r.name] || {}) }))
+    weekRaw.value = data.week || { days: [], sites: [] }
+    siteUpdated.value = data.updated || ''
+    siteErr.value = ''
+    siteLoaded.value = true
+    ptLastOkTs.value = Date.now()
+    savePtCache()
+  } catch (e) {
+    siteErr.value = `站点数据读取失败：${e?.message || e}`
+  }
+}
+
+/* PT 数据统计插件（可选增强）：提供「预估时魔 / 做种积分」，未装则静默跳过 */
+async function loadEnhance() {
+  try {
+    const headers = {}
+    const tok = getToken()
+    if (tok) headers.Authorization = `Bearer ${tok}`
+    const res = await fetch('/api/v1/plugin/PTDataStatistics/overview', { headers, credentials: 'same-origin' })
+    if (!res.ok) return
+    const data = await res.json()
+    const map = {}
+    ;(data.sites || []).forEach(s => {
+      if (s && s.site_name) {
+        map[s.site_name] = {
+          seed_points: s.seeding_points == null ? null : s.seeding_points,
+          est_hourly: s.estimated_bonus_hourly == null ? null : s.estimated_bonus_hourly,
+        }
+      }
+    })
+    ptdMap.value = map
+    applyEnhance()
+  } catch { /* 未安装 PT 数据统计插件：忽略 */ }
+}
+
+onMounted(() => {
+  load()
+  loadEnhance().then(loadSite)
+  siteTimer = setInterval(() => { if (!document.hidden) loadSite() }, 60000)
+  const sec = Math.max(Number(props.config?.refresh || 0), 15)
+  timer = setInterval(() => {
+    nowTs.value = Date.now()
+    if (!document.hidden) load()
+  }, sec * 1000)
+})
+onUnmounted(() => {
+  if (timer) clearInterval(timer)
+  if (siteTimer) clearInterval(siteTimer)
+})
+</script>
+
+<style scoped>
+.dm-dash {
+  min-block-size: 0;
+  --dm-gap: 12px;                       /* 各区块上下间距统一值（与 updated 下方间距一致） */
+  --dm-radius: var(--app-surface-radius, 12px);
+  --dm-line: rgba(var(--v-theme-on-surface), 0.09);
+  container-type: inline-size;
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 13px;
+  min-inline-size: 0;
+}
+
+/* 外围带圆角的方框（纵向弹性布局，支持内部滚动） */
+.dm-dash__surface {
+  display: flex; flex-direction: column;
+  padding: 14px 16px 16px;
+  border: var(--app-surface-border, 1px solid rgba(var(--v-theme-on-surface), 0.08));
+  border-radius: var(--dm-radius);
+  background: var(--app-grouped-list-background, rgb(var(--v-theme-surface)));
+  overflow: clip;                 /* 兜底：内容再多也不会溢出到相邻插件（clip 无滚动条） */
+}
+
+/* 头部：网速块与标题首行同高 → 水平中线对齐 */
+.dm-dash__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: var(--dm-gap); flex: 0 0 auto; }
+.dm-dash__head-copy { min-width: 0; }
+.dm-dash__title { margin: 0; font-size: .95rem; font-weight: 700; line-height: 1.3; }
+/* 副标题（Download Monitor）：与 updated 同款字体，左对齐标题 */
+.dm-dash__subtitle { margin: 2px 0 0; color: rgba(var(--v-theme-on-surface), .6); font-size: .72rem; font-variant-numeric: tabular-nums; }
+
+/* 右侧：网速在上、updated 在下（上下结构），整体靠右对齐 */
+.dm-dash__right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-left: auto; flex: 0 0 auto; }
+.dm-dash__speed { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; height: calc(.95rem * 1.3); }
+.dm-dash__updated { color: rgba(var(--v-theme-on-surface), .6); font-size: .72rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dm-dash__spd { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1; }
+.dm-dash__spd b { font-size: .78rem; font-weight: 700; }
+.dm-dash__spd em { font-style: normal; font-size: .6rem; font-weight: 700; letter-spacing: .5px; opacity: .55; }
+.dm-dash__spd.dl { color: #10b981; }
+.dm-dash__spd.ul { color: #3b82f6; }
+
+.dm-dash__notice {
+  margin-bottom: var(--dm-gap); padding: 7px 10px; border-radius: 8px; font-size: .75rem; flex: 0 0 auto;
+  color: #ef4444; background: rgba(239, 68, 68, .1); border: 1px solid rgba(239, 68, 68, .25);
+}
+
+/* 统计格：一行 4 个，数字在方框内水平+垂直居中 */
+.dm-dash__metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; flex: 0 0 auto; }
+.dm-dash__metric {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; min-inline-size: 0; padding: 10px 8px; text-align: center;
+  border: 1px solid var(--dm-line); border-radius: 10px;
+  background: rgba(var(--v-theme-primary), .04);
+}
+.dm-dash__metric-label { font-size: .72rem; color: rgba(var(--v-theme-on-surface), .65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-dash__metric-value { font-size: 1.4rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.dm-dash__metric-value.green { color: #10b981; }   /* 下载中 → 绿 */
+.dm-dash__metric-value.blue { color: #3b82f6; }    /* 做种/上传 → 蓝 */
+.dm-dash__metric-value.grey { color: rgba(var(--v-theme-on-surface), .5); }
+
+/* ③ 榜单区：固定高度 = 2 个分组标题 + 6 行任务（下载 3 + 上传 3）+ 留白，超出滑动，无任务时高度不变 */
+.dm-dash__scroll {
+  --dm-row-h: 22px;
+  --dm-sub-h: 24px;
+  flex: 0 0 auto;
+  block-size: calc(var(--dm-sub-h) * 2 + var(--dm-row-h) * 6 + 26px);
+  min-block-size: calc(var(--dm-sub-h) * 2 + var(--dm-row-h) * 6 + 26px);
+  margin-top: var(--dm-gap);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--v-theme-on-surface), .3) transparent;
+}
+.dm-dash__scroll .dm-dash__list:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.dm-dash__scroll:focus { outline: none; }
+.dm-dash__scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.dm-dash__scroll::-webkit-scrollbar-track { background: transparent; }
+.dm-dash__scroll::-webkit-scrollbar-thumb {
+  background: rgba(var(--v-theme-on-surface), .26);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.dm-dash__scroll::-webkit-scrollbar-thumb:hover { background: rgba(var(--v-theme-on-surface), .45); background-clip: content-box; }
+
+/* 下载器明细表：名称列自适应，5 个数字列固定宽 → 数据绝对对齐 */
+.dm-dash__dltable { margin-top: var(--dm-gap); }
+.dm-dash__dlrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px 54px 54px 54px 54px;
+  align-items: center; gap: 4px;
+  padding: 5px 0; font-size: .74rem; font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--dm-line);
+}
+.dm-dash__dlrow:last-child { border-bottom: 0; }
+.dm-dash__dlrow--head { font-size: .7rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), .6); }
+.dm-dash__dlrow > span { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-dash__dlrow > span:first-child { text-align: left; }
+/* 下载器色标：小圆角矩形，明度与下载绿(#10b981)/上传蓝(#3b82f6)同档 */
+.dm-dash__tag { display: inline-block; inline-size: 4px; block-size: 4px; border-radius: 2px; margin-right: 5px; vertical-align: middle; flex: 0 0 auto; }
+.dm-dash__dlname { color: rgba(var(--v-theme-on-surface), .9); }
+.dm-dash__dlname.bad { color: #ef4444; }
+
+.dm-dash__list { margin-top: var(--dm-gap); padding-top: 10px; border-top: 1px solid var(--dm-line); }
+.dm-dash__sub { display: flex; align-items: center; block-size: var(--dm-sub-h, 24px); margin: 0; font-size: .78rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), .75); }
+.dm-dash__row { display: flex; align-items: center; gap: 8px; block-size: var(--dm-row-h, 22px); padding: 0; font-size: .74rem; }
+.dm-dash__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-dash__pct { flex: 0 0 auto; width: 56px; text-align: right; font-variant-numeric: tabular-nums; color: rgba(var(--v-theme-on-surface), .7); }
+.dm-dash__bar { flex: 0 0 64px; height: 5px; border-radius: 3px; background: rgba(var(--v-theme-on-surface), .12); overflow: hidden; }
+.dm-dash__bar i { display: block; height: 100%; background: #10b981; border-radius: 3px; transition: width .4s, background-color .6s ease; }
+.dm-dash__bar.up i { background: #3b82f6; }
+.dm-dash__sp { flex: 0 0 auto; width: 68px; text-align: right; font-variant-numeric: tabular-nums; }
+.dm-dash__sp.dl { color: #10b981; }
+.dm-dash__sp.ul { color: #3b82f6; }
+.dm-dash__empty { margin-top: 10px; font-size: .74rem; color: rgba(var(--v-theme-on-surface), .55); }
+
+/* 窄卡片：只缩字号与内边距，仍然一行 4 个 */
+@container (width < 420px) {
+  .dm-dash__speed { gap: 8px; }
+  .dm-dash__spd b, .dm-dash__spd em { display: none; }
+  .dm-dash__metrics { gap: 6px; }
+  .dm-dash__metric { padding: 8px 4px; }
+  .dm-dash__metric-label { font-size: .64rem; }
+  .dm-dash__metric-value { font-size: 1.1rem; }
+  .dm-dash__dlrow { grid-template-columns: minmax(0, 1fr) 52px 46px 46px 46px 46px; font-size: .7rem; }
+  .dm-dash__dlrow--head { font-size: .64rem; }
+}
+@container (width < 300px) {
+  .dm-dash__head { flex-wrap: wrap; }
+  .dm-dash__right { margin-left: 0; height: auto; flex-wrap: wrap; }
+  .dm-dash__bar { display: none; }
+  .dm-dash__metric-value { font-size: .95rem; }
+  .dm-dash__metric-label { font-size: .6rem; }
+  .dm-dash__dlrow { grid-template-columns: minmax(0, 1fr) 44px 38px 38px 38px 38px; font-size: .64rem; }
+}
+
+/* ================= PT 站点数据 区块 ================= */
+.dm-pt {
+  margin-top: var(--dm-gap);
+  padding-top: var(--dm-gap);
+  border-top: 1px solid var(--dm-line);
+  flex: 0 0 auto;
+}
+.dm-pt__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: var(--dm-gap); }
+.dm-pt__title { font-size: .95rem; font-weight: 700; }
+.dm-pt__updated { color: rgba(var(--v-theme-on-surface), .6); font-size: .72rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 8 个数据版块：一行 4 个 × 2 行 */
+.dm-pt__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: var(--dm-gap); }
+.dm-pt__cell {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  padding: 8px 6px; text-align: center; min-inline-size: 0;
+  border: 1px solid var(--dm-line); border-radius: 10px;
+  background: rgba(var(--v-theme-primary), .04);
+}
+.dm-pt__cell-label { font-size: .7rem; color: rgba(var(--v-theme-on-surface), .65); white-space: nowrap; }
+.dm-pt__cell-value { font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 图表并排容器（窄屏自动上下堆叠） */
+/* 折线图筛选栏：站点多选 chips + TOP N + 时间范围 */
+.dm-pt__filters { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 8px; }
+.dm-pt__chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+.dm-pt__chip {
+  display: inline-flex; align-items: center; justify-content: center; gap: 1px;
+  padding: 2px 6px; border-radius: 999px; cursor: pointer;
+  font-size: .6rem; line-height: 1.3; font-family: inherit;
+  color: rgba(var(--v-theme-on-surface), .72);
+  border: 1px solid rgba(var(--v-theme-on-surface), .18);
+  background: transparent; transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.dm-pt__chip > i { inline-size: 5px; block-size: 5px; border-radius: 50%; flex: 0 0 auto; }
+/* 标签文字固定 4 字符占位，不足 4 字也留白，内容居中 */
+.dm-pt__lbl { display: inline-block; inline-size: 4em; text-align: center; white-space: nowrap; vertical-align: baseline; line-height: inherit; }
+/* 折线图右侧名称区：起点对齐（左对齐），至少保留 4 字宽度 */
+.dm-pt__tags .dm-pt__lbl { inline-size: auto; min-inline-size: 4em; text-align: left; }
+/* 超过 4 个字符时：前 3 字正常，第 4 字从左向右渐隐
+   注意：不能用 overflow:hidden，否则 inline-block 基线变成底边 → 字会上移 */
+.dm-pt__fade {
+  font-style: normal; display: inline-block;
+  vertical-align: baseline; line-height: inherit;
+  mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.06) 90%, rgba(0, 0, 0, 0) 100%);
+  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.06) 90%, rgba(0, 0, 0, 0) 100%);
+}
+.dm-pt__chip:hover { border-color: rgba(var(--v-theme-on-surface), .38); }
+.dm-pt__chip.is-on {
+  background: rgba(var(--v-theme-primary), .14);
+  border-color: rgba(var(--v-theme-primary), .55);
+  color: rgb(var(--v-theme-primary));
+}
+/* 站点标签与 TOP/天数标签之间加分割线 */
+.dm-pt__seg { display: flex; align-items: center; justify-content: center; gap: 4px; inline-size: 100%; border-block-start: 1px solid rgba(var(--v-theme-on-surface), .14); padding-block-start: 6px; }
+.dm-pt__segbtn {
+  inline-size: 46px; padding: 1px 0; border-radius: 6px; cursor: pointer;
+  text-align: center; white-space: nowrap;
+  font-size: .6rem; font-family: inherit; line-height: 1.5;
+  color: rgba(var(--v-theme-on-surface), .62);
+  border: 1px solid rgba(var(--v-theme-on-surface), .16);
+  background: transparent; transition: all .15s ease;
+}
+.dm-pt__segbtn:hover { border-color: rgba(var(--v-theme-on-surface), .35); }
+.dm-pt__segbtn.is-on {
+  background: rgba(var(--v-theme-primary), .16);
+  border-color: rgba(var(--v-theme-primary), .5);
+  color: rgb(var(--v-theme-primary));
+}
+.dm-pt__segdiv { inline-size: 1px; block-size: 12px; margin-inline: 3px; background: rgba(var(--v-theme-on-surface), .18); }
+
+.dm-pt__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: var(--dm-gap); }
+.dm-pt__box { min-inline-size: 0; inline-size: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.dm-pt__cap { align-self: stretch; margin-block-end: 6px; font-size: .72rem; color: rgba(var(--v-theme-on-surface), .7); font-variant-numeric: tabular-nums; }
+
+/* 饼图：conic-gradient + 中心挖空 */
+/* 今日站点流量占比：上下虚线包夹 + 居中标题 + 实线分隔 + 图表/站点数据 */
+.dm-pt__block {
+  border-block-start: 1px solid var(--dm-line);
+  border-block-end: 1px solid var(--dm-line);
+  padding-block: 10px;
+  margin-bottom: var(--dm-gap);
+}
+.dm-pt__block-title { text-align: center; margin-block-end: 8px; font-size: .72rem; font-weight: 700; letter-spacing: .3px; color: rgba(var(--v-theme-on-surface), .78); }
+.dm-pt__pies { display: flex; flex-wrap: nowrap; justify-content: center; align-items: center; gap: 12px; min-inline-size: 0; }
+.dm-pt__pie-box { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+
+/* 三层圆环：外环 上传 / 中环 下载 / 内圈 数值 */
+.dm-pt__donut { position: relative; inline-size: 138px; block-size: 138px; }
+.dm-pt__donut-svg { inline-size: 100%; block-size: 100%; display: block; }
+.dm-pt__ring { fill: none; stroke-width: 13; stroke-linecap: butt; transition: stroke-dasharray .3s ease; }
+.dm-pt__donut-hole {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 3px; pointer-events: none;
+}
+.dm-pt__hole-row { display: inline-flex; align-items: baseline; gap: 3px; line-height: 1.1; }
+.dm-pt__hole-row em { font-style: normal; font-size: .58rem; color: rgba(var(--v-theme-on-surface), .6); line-height: 1; }
+/* 中心数值前缀：▲=上传（蓝）、▼=下载（绿），与圆环/折线同色系 */
+.dm-pt__hole-row em.is-up { color: #3b82f6; font-size: .62rem; }
+.dm-pt__hole-row em.is-down { color: #10b981; font-size: .62rem; }
+.dm-pt__hole-row b { font-size: .86rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.dm-pt__hole-row i { font-style: normal; font-size: .5rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), .55); }
+.dm-pt__hole-line { inline-size: 41%; block-size: 1px; background: rgba(var(--v-theme-on-surface), .18); }
+.dm-pt__ring-legend { display: flex; gap: 10px; font-size: .6rem; color: rgba(var(--v-theme-on-surface), .55); }
+
+/* 饼图右侧：TOP6 两列三行 */
+.dm-pt__top6 { display: grid; grid-template-columns: auto auto; column-gap: 8px; row-gap: 3px; min-inline-size: 0; flex: 0 1 auto; align-content: center; justify-content: center; font-size: .64rem; font-variant-numeric: tabular-nums; }
+.dm-pt__top6-item { display: contents; }
+.dm-pt__top6-name { display: inline-flex; align-items: center; gap: 4px; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(var(--v-theme-on-surface), .8); justify-self: start; text-align: left; }
+.dm-pt__top6-name i { inline-size: 5px; block-size: 5px; border-radius: 50%; flex: 0 0 auto; }
+.dm-pt__top6-val { white-space: nowrap; display: inline-flex; align-items: baseline; gap: 2px; justify-self: start; text-align: left; }
+.dm-pt__top6-val i { font-style: normal; font-size: .52rem; color: rgba(var(--v-theme-on-surface), .5); }
+.dm-pt__top6-val b { font-weight: 700; font-size: .64rem; }
+.dm-pt__top6-val .g { color: #10b981; }
+.dm-pt__top6-val .b { color: #3b82f6; }
+.dm-pt__top6-val .sep { color: rgba(var(--v-theme-on-surface), .35); margin: 0 2px; }
+
+
+
+
+/* 折线图 */
+.dm-pt__chart { position: relative; display: flex; align-items: stretch; gap: 0; inline-size: 100%; min-inline-size: 0; padding-inline-start: 52px; }
+.dm-pt__ylab {
+  position: relative; flex: 0 0 auto; inline-size: 18px; block-size: 144px;
+  display: block; margin-inline-start: -10px; margin-inline-end: 10px;  /* 数值整体左移 10px（原 -15px 再右移 5px），绘图区位置不变 */
+  font-size: .54rem; line-height: 1;
+  color: rgba(var(--v-theme-on-surface), .5); font-variant-numeric: tabular-nums;
+  padding-block: 0;
+}
+/* 所有刻度值右对齐；右侧统一给 GB 留白，保证各行数字右边缘齐平 */
+.dm-pt__ylab > span {
+  position: absolute; inset-inline: 0; text-align: right; white-space: nowrap;
+}
+.dm-pt__ylab span { transform: translateY(-50%); }
+.dm-pt__ylab span:first-child { transform: translateY(0); }
+.dm-pt__ylab span:last-child { transform: translateY(-100%); }
+.dm-pt__ylab em { font-style: normal; font-size: .5rem; color: rgba(var(--v-theme-on-surface), .4); }
+.dm-pt__plot { flex: 1 1 auto; min-inline-size: 0; display: flex; flex-direction: column; }
+.dm-pt__canvas { position: relative; inline-size: 100%; }
+/* 末端标签：右侧列，45° 引出线连回折线终点 */
+.dm-pt__tags { position: absolute; inset-block-start: 0; block-size: 144px; inset-inline-start: 0; inline-size: 52px; inset-inline-end: auto; pointer-events: none; z-index: 1; }
+.dm-pt__tag {
+  position: absolute; inset-inline-start: 0; transform: translateY(-50%);
+  display: inline-flex; align-items: center; gap: 4px;
+  max-inline-size: 100%; padding-inline-start: 8px;
+  font-size: .5rem; line-height: 1; white-space: nowrap;
+  color: rgba(var(--v-theme-on-surface), .7); font-variant-numeric: tabular-nums;
+  pointer-events: auto; cursor: pointer; transition: opacity .15s ease, color .15s ease;
+}
+.dm-pt__tag.is-dim { opacity: .3; }
+.dm-pt__tag:hover { color: rgb(var(--v-theme-on-surface)); }
+.dm-pt__tag.is-focus { color: rgb(var(--v-theme-primary)); font-weight: 700; }
+.dm-pt__tag > i {
+  position: absolute; inset-inline-start: 1px; inset-block-start: 50%;
+  inline-size: 4px; block-size: 4px; border-radius: 50%;
+  transform: translateY(-50%);
+}
+.dm-pt__svg { display: block; inline-size: 100%; max-inline-size: 100%; block-size: 144px; overflow: visible; }
+/* 折线图背景网格线（与下方 8 格数据版块区分命名） */
+.dm-pt__gridline { stroke: rgba(var(--v-theme-on-surface), .12); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.dm-pt__path { fill: none; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.dm-pt__xaxis {
+  position: relative;
+  /* 平均分布：每个日期居中于自己的等分格，与绘图区数据点一一对应 */
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: center;
+  inline-size: 100%; max-inline-size: 100%; font-size: .58rem; line-height: 1.2;
+  color: rgba(var(--v-theme-on-surface), .55); font-variant-numeric: tabular-nums;
+}
+/* 图表左下角单位说明：右缘与折线图左边缘（绘图区角）对齐 */
+.dm-pt__unit {
+  position: absolute; inset-inline-end: 100%; inset-inline-start: auto; inset-block-start: 0;
+  margin-inline-end: 2px; white-space: nowrap;
+  font-size: .5rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), .45); letter-spacing: .01em;
+}
+.dm-pt__xaxis > span { justify-self: center; white-space: nowrap; }
+/* 横轴刻度恒为 7 个、全部显示、等分居中：7/15/30 日视图都是平均分布。
+   注意：绝对定位的 .dm-pt__unit 也计入 nth-child 序号，所以这里绝不能再用隔项隐藏，
+   否则被隐藏的会是第 1/3/5/7 个刻度，可见刻度变成 2/4/6/7（末尾两个挤在一起）。 */
+
+/* 站点数据明细：固定 3 行高度 + 纵向滚动 */
+.dm-pt__table { border-top: 1px solid var(--dm-line); max-inline-size: 100%; overflow: clip; }
+/* 11 列表格比卡片宽时，只在表格内部横向滚动，绝不溢出到相邻插件 */
+.dm-pt__trow {
+  display: grid;
+  grid-template-columns: minmax(64px, 1fr) repeat(10, 56px);
+  min-inline-size: max-content;
+  align-items: center; gap: 3px; padding: 4px 0;
+  font-size: .68rem; font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid rgba(var(--v-theme-on-surface), .06);
+}
+.dm-pt__trow > span { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-pt__trow > span:first-child { text-align: left; }
+.dm-pt__trow--head {
+  position: sticky; inset-block-start: 0; z-index: 3;
+  font-size: .64rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), .72);
+  border-bottom: 1px solid var(--dm-line);
+  /* 毛玻璃表头：上滑时下方明细不再透出糊成一片 */
+  background: rgba(var(--v-theme-surface), .88);
+  -webkit-backdrop-filter: blur(10px) saturate(1.5);
+  backdrop-filter: blur(10px) saturate(1.5);
+  box-shadow: 0 8px 12px -10px rgba(0, 0, 0, .55);
+}
+.dm-pt__site { display: inline-flex; align-items: center; gap: 4px; min-inline-size: 0; }
+/* 明细表里的站点名：固定 4 字位、左对齐，超过 4 字时第 4 字渐隐（同折线图标签规则） */
+.dm-pt__lbl--site { inline-size: auto; min-inline-size: 4em; text-align: left; }
+.dm-pt__tbody {
+  max-inline-size: 100%;
+  block-size: calc((0.68rem * 1.2 + 8px) * 5 + 22px + 2px);
+  overflow: auto; overscroll-behavior: contain; padding-right: 4px;
+  scrollbar-width: thin; scrollbar-color: rgba(var(--v-theme-on-surface), .3) transparent;
+}
+.dm-pt__tbody::-webkit-scrollbar { width: 8px; }
+.dm-pt__tbody::-webkit-scrollbar-track { background: transparent; }
+.dm-pt__tbody::-webkit-scrollbar-thumb { background: rgba(var(--v-theme-on-surface), .26); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+.dm-pt__trow .g { color: #10b981; }
+.dm-pt__trow .b { color: #3b82f6; }
+.dm-pt__top6 > .dm-pt__empty { grid-column: 1 / -1; }
+.dm-pt__empty { margin-top: 8px; font-size: .72rem; color: rgba(var(--v-theme-on-surface), .55); }
+
+/* 窄屏：图表上下堆叠，明细列收窄 */
+@container (width < 420px) {
+  .dm-pt__pair { grid-template-columns: minmax(0, 1fr); }
+  .dm-pt__cell-label { font-size: .62rem; }
+  .dm-pt__cell-value { font-size: .82rem; }
+  .dm-pt__trow { grid-template-columns: minmax(56px, 1fr) repeat(10, 46px); font-size: .62rem; }
+  .dm-pt__tbody { block-size: calc((0.62rem * 1.2 + 8px) * 5 + 22px + 2px); }
+}
+/* 更窄才把圆环与站点数据改为上下排 */
+@container (width < 340px) {
+  .dm-pt__pies { flex-direction: column; gap: 10px; }
+  .dm-pt__donut { inline-size: 120px; block-size: 120px; }
+  .dm-pt__top6 { margin-top: 2px; }
+  .dm-pt__ylab { inline-size: 26px; }
+  .dm-pt__chart { padding-inline-start: 48px; }
+  .dm-pt__tags { inline-size: 48px; }
+  .dm-pt__ylab { inline-size: 16px; margin-inline-start: -7px; margin-inline-end: 7px; }
+  .dm-pt__xaxis { font-size: .52rem; }
+}
+</style>

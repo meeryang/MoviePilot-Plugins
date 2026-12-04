@@ -28,6 +28,7 @@ export default defineConfig({
       exposes: {
         './Page': './src/components/Page.vue',
         './Config': './src/components/Config.vue',
+        './Dashboard': './src/components/Dashboard.vue',
       },
       shared: {
         vue: { requiredVersion: false, generate: false },
