@@ -101,7 +101,7 @@
         </div>
       </div>
       <!-- ================= PT 站点数据（新增区块，上方内容未改动） ================= -->
-      <div class="dm-pt">
+      <div v-if="showTraffic || showSites" class="dm-pt" :class="{ 'is-fill': showSites && !showTraffic }">
         <div class="dm-pt__head">
           <span class="dm-pt__title">PT站点数据</span>
           <span class="dm-pt__updated">Updated {{ siteUpdated || '—' }}</span>
@@ -1035,8 +1035,8 @@ onUnmounted(() => {
 .dm-dash__scroll {
   --dm-row-h: 22px;
   --dm-sub-h: 24px;
-  flex: 0 0 auto;
-  block-size: calc(var(--dm-sub-h) * 2 + var(--dm-row-h) * 6 + 26px);
+  flex: 1 1 auto;                       /* 撑满仪表盘外框剩余高度 */
+  block-size: auto;
   min-block-size: calc(var(--dm-sub-h) * 2 + var(--dm-row-h) * 6 + 26px);
   margin-top: var(--dm-gap);
   overflow-y: auto;
@@ -1115,6 +1115,13 @@ onUnmounted(() => {
   border-top: 1px solid var(--dm-line);
   flex: 0 0 auto;
 }
+/* 站点数据单板块：整块 + 明细表撑满外框 */
+.dm-pt.is-fill { flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; }
+.dm-pt.is-fill .dm-pt__table { flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; }
+.dm-pt.is-fill .dm-pt__tbody { block-size: auto; flex: 1 1 auto; min-block-size: 160px; }
+/* 三板块统一高度容器：纵向 flex，便于内部撑满 */
+.dm-panel { display: flex; flex-direction: column; flex: 1 1 auto; min-block-size: 0; transition: min-height .18s ease; }
+.dm-panel > .dm-dash__surface { flex: 1 1 auto; min-block-size: 0; }
 .dm-pt__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: var(--dm-gap); }
 .dm-pt__title { font-size: .95rem; font-weight: 700; }
 .dm-pt__updated { color: rgba(var(--v-theme-on-surface), .6); font-size: .72rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1346,9 +1353,6 @@ onUnmounted(() => {
   .dm-pt__ylab { inline-size: 16px; margin-inline-start: -7px; margin-inline-end: 7px; }
   .dm-pt__xaxis { font-size: .52rem; }
 }
-
-/* 三板块统一高度容器 */
-.dm-panel { transition: min-height .18s ease; }
 
 /* ===== 板块 tab（整页模式）===== */
 .dm-tabs { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 2px 0 14px; }

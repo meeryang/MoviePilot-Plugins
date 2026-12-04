@@ -74,7 +74,7 @@ class DownloadMonitor(_PluginBase):
     plugin_desc = "独立页面查看并操作 qB / Transmission 全部下载任务，支持标签筛选、状态统计与封面补全"
     plugin_icon = ""
     plugin_color = "#1976D2"
-    plugin_version = "5.8.0"
+    plugin_version = "5.8.3"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang/MoviePilot-Plugins"
     plugin_config_prefix = "downloadmonitor_"
@@ -1143,7 +1143,7 @@ class DownloadMonitor(_PluginBase):
             return None
         cols = {"cols": 12, "md": 6}
         # rows：仪表盘网格初始行高（MP 每行 16px）。内容较高，给足高度避免与下方插件重叠
-        attrs = {"refresh": max(int(self._interval), 15), "title": "下载任务监控", "rows": 126}
+        attrs = {"refresh": max(int(self._interval), 15), "title": "下载任务监控", "rows": 96}
         rows = self._cached_rows()
         if not rows:
             return cols, attrs, [
