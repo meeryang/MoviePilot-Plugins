@@ -1,14 +1,17 @@
-"""下载任务监控插件：把全部下载器的全部任务桥接进 MoviePilot 原生「下载管理」。
+"""增强下载管理：MoviePilot 官方 Vue 联邦插件，独立展示与操作全部下载器任务。
 
-职责只有两件事：
-1. 桥接：让原生下载管理列出 qB + Transmission 的全部任务（含外部添加、无标签、做种完成），
-   并支持暂停 / 开始 / 删除 / 改标签 / 限速（自动纠正 MP 猜错的下载器）。
-2. 概览：插件详情页与首页仪表板展示任务统计。
+设计要点：
+1. 不依附 MP 原生下载管理：前端是 sidecar Vue 页面（frontend/dist/assets），
+   后端用纯 HTTP 直连 qB / Transmission，不经过 MP 的下载器对象，避免争锁。
+2. 接口只保留独立页真正用到的四个：/torrents（读）、/action（暂停/开始/删除）、
+   /posters、/fill_posters（封面补全）。全部声明 auth="bear" 走登录会话鉴权。
+3. 封面：标题分词 → TMDB 匹配 → posters.json 缓存，后台线程限速补全。
+
+历史：v4 之前是「修改 MP 原生下载页 chunk」的方案，每次 MP 升级 chunk 文件名变化补丁即失效，
+v5 起彻底废弃该路线，原生补丁相关代码（桥接拦截、chunk 注入、原生页统计）已全部移除。
 """
 
 import json
-import hashlib
-import os
 import re
 import threading
 import time
@@ -65,13 +68,13 @@ def _to_ts(value: Any) -> Optional[int]:
 
 
 class DownloadMonitor(_PluginBase):
-    """qBittorrent / Transmission 下载任务监视器（只读）。"""
+    """qBittorrent / Transmission 下载任务独立管理页（纯 HTTP 直连）。"""
 
     plugin_name = "下载任务监控"
-    plugin_desc = "把全部下载器的全部任务桥接进 MoviePilot 原生下载管理"
+    plugin_desc = "独立页面查看并操作 qB / Transmission 全部下载任务，支持标签筛选、状态统计与封面补全"
     plugin_icon = ""
     plugin_color = "#1976D2"
-    plugin_version = "3.3.0"
+    plugin_version = "5.7.8"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang/MoviePilot-Plugins"
     plugin_config_prefix = "downloadmonitor_"
@@ -83,7 +86,6 @@ class DownloadMonitor(_PluginBase):
     _interval: int = 15
     _downloaders: List[str] = []
     # 桥接 MP 原生「下载管理」：列出并管理全部下载器的全部任务
-    _bridge_native: bool = True
     # 最近一次 init_plugin 的实例（reload 后线程/补丁仍取最新配置）
     _inst: Any = None
     # hash → 所属下载器 的短时缓存，用于纠正 MP 传错的 downloader
@@ -97,100 +99,36 @@ class DownloadMonitor(_PluginBase):
     _poster_dirty: int = 0
     _poster_started: bool = False
     # 原生状态统计缓存
-    _raw_stats_cache: Dict[str, Dict[str, int]] = {}
-    _raw_stats_ts: float = 0.0
     _raw_merged: Dict[str, int] = {}
     _poster_file: Optional[Path] = None
     # 仪表板短时缓存（类级，避免频繁打下载器）
     _cache: Optional[List[dict]] = None
     _cache_ts: float = 0.0
 
-    # ---------- 前端「下载管理筛选栏」补丁 ----------
-    # 补丁标记：出现即认为已打过
-    _FE_MARK = "_dmS={bar:"
-    # 补丁写入位置：用户过滤锚点之后（setup 作用域，可用 n=ref / l=computed / f=任务列表）
-    _FE_HELPER = (
-        'const _dmS={bar:{display:"flex",gap:"8px",alignItems:"center",flexWrap:"wrap",'
-        'margin:"0 0 12px",padding:"8px 10px",border:"1px solid rgba(128,128,128,.28)",'
-        'borderRadius:"10px"},inp:{flex:"1 1 240px",minWidth:"160px",height:"34px",'
-        'padding:"0 10px",borderRadius:"8px",border:"1px solid rgba(128,128,128,.35)",'
-        'background:"transparent",color:"inherit",outline:"none",fontSize:"13px"},'
-        'chip:{height:"30px",padding:"0 11px",borderRadius:"15px",'
-        'border:"1px solid rgba(128,128,128,.35)",background:"transparent",color:"inherit",'
-        'cursor:"pointer",fontSize:"12.5px",lineHeight:"1",whiteSpace:"nowrap"},'
-        'chipOn:{height:"30px",padding:"0 11px",borderRadius:"15px",cursor:"pointer",'
-        'fontSize:"12.5px",lineHeight:"1",whiteSpace:"nowrap",fontWeight:"600",'
-        'color:"inherit",border:"1px solid rgba(var(--v-theme-primary,25,118,210),.65)",'
-        'background:"rgba(var(--v-theme-primary,25,118,210),.16)"},'
-        'cnt:{marginLeft:"auto",fontSize:"12px",opacity:".7",whiteSpace:"nowrap"},'
-        'emp:{padding:"8px 2px",fontSize:"13px",opacity:".7"}}'
-        ',_dmKind=t=>{const s=t.state||"",p=parseFloat(t.progress||"0")||0,'
-        'u=parseFloat(t.upspeed||"0")||0,dl=parseFloat(t.dlspeed||"0")||0;'
-        'return{all:!0,downloading:"downloading"===s,seeding:p>=100&&"paused"!==s,'
-        'uploading:u>0,active:dl>0||u>0,paused:"paused"===s}}'
-        ',_dmKw=n(""),_dmSt=n("all"),_dmLow=l((()=>_dmKw.value.trim().toLowerCase())),'
-        '_dmCnt=l((()=>{const a={all:f.value.length,downloading:0,seeding:0,uploading:0,'
-        'active:0,paused:0};for(const t of f.value){const k=_dmKind(t);'
-        'k.downloading&&a.downloading++;k.seeding&&a.seeding++;k.uploading&&a.uploading++;'
-        'k.active&&a.active++;k.paused&&a.paused++}return a})),'
-        '_dmFlt=l((()=>{const a=_dmLow.value,e=_dmSt.value;return f.value.filter((t=>{'
-        'if("all"!==e&&!_dmKind(t)[e])return!1;if(!a)return!0;'
-        'return[t.title,t.name,t.site_name,t.hash,t.downloader,t.tags]'
-        '.filter(Boolean).join(" ").toLowerCase().includes(a)}))}));'
-    )
-    # 渲染作用域里补一个创建节点的简写
-    _FE_ALIAS = ',_dmB=(...z)=>(d(),t(...z))'
-    # 筛选栏 vnode（插在 return d(),t(s,null,[ 之后）
-    _FE_BAR = (
-        '_dmB("div",{style:_dmS.bar},['
-        '_dmB("input",{style:_dmS.inp,'
-        'placeholder:"筛选任务：标题 / 番剧名 / 站点 / hash",value:_dmKw.value,'
-        'onInput:(a=>{_dmKw.value=a.target.value})},null,8,["value"]),'
-    ) + ''.join(
-        '_dmB("button",{style:("%s"===_dmSt.value?_dmS.chipOn:_dmS.chip),'
-        'onClick:(a=>{_dmSt.value="%s"})},"%s "+_dmCnt.value.%s,5),' % (k, k, label, k)
-        for k, label in (("all", "全部"), ("downloading", "下载中"), ("seeding", "做种"),
-                         ("uploading", "上传中"), ("active", "活动"), ("paused", "已暂停"))
-    ) + (
-        '_dmB("span",{style:_dmS.cnt},'
-        '"已筛选 "+_dmFlt.value.length+" / 共 "+f.value.length+" 条",1)],0),'
-        '(_(v)&&0===_dmFlt.value.length&&f.value.length>0)'
-        '?_dmB("div",{style:_dmS.emp},"没有匹配的任务，试试换个关键词或状态",1):m("",!0),'
-    )
-    # 锚点（上游结构未变时才能自动打）
-    _FE_ANCHOR_USER = 'filter((a=>a.userid===e||a.username===e))}))'
-    _FE_ANCHOR_RENDER = '(a,o)=>{const n=K;return d(),t(s,null,['
-    _FE_DIR = '/config/plugins/DownloadMonitor/fe'
 
     def init_plugin(self, config: Optional[Dict[str, Any]] = None) -> None:
         """读取配置；本插件不使用后台线程，全部数据由面板按需拉取。"""
         self._enabled = False
         self._downloaders = []
-        self._bridge_native = True
         self._poster_on = True
         if config:
             self._enabled = bool(config.get("enabled"))
-            self._bridge_native = bool(config.get("bridge_native", True))
             self._poster_on = bool(config.get("poster_fill", True))
             raw_dl = config.get("downloaders")
             if isinstance(raw_dl, str):
                 raw_dl = [x.strip() for x in raw_dl.replace("，", ",").split(",")]
             self._downloaders = [str(n) for n in (raw_dl or []) if n]
         DownloadMonitor._inst = self
-        if self._enabled:
-            threading.Thread(target=self._fe_autopatch, daemon=True).start()
+        # 种子添加时间采集（前端按日期排序用）：纯 HTTP，后台定时刷新
+        try:
+            threading.Thread(target=DownloadMonitor._meta_loop, daemon=True).start()
+        except Exception as err:  # noqa: BLE001
+            logger.debug(f'【下载任务监控】启动日期采集线程失败：{err}')
         if self._enabled:
             try:
                 self._poster_start()
             except Exception as err:  # noqa: BLE001
                 logger.debug(f"【下载任务监控】启动封面线程失败：{err}")
-        try:
-            if self._enabled and self._bridge_native:
-                self._install_bridge()
-            else:
-                self._uninstall_bridge()
-        except Exception as err:  # noqa: BLE001
-            logger.error(f"【{self.plugin_name}】桥接原生下载管理失败：{err}")
 
     # ------------------------------------------------- 下载任务封面（TMDB）
     # 字幕组/压制组、语言、格式等噪声词（命中即丢弃该分组）
@@ -421,297 +359,13 @@ class DownloadMonitor(_PluginBase):
                 "pending": len(DownloadMonitor._poster_pending)}
 
     # ------------------------------------------------- 原生「下载管理」桥接
-    @staticmethod
-    def _downloader_modules(method: str) -> List[Any]:
-        """取所有实现了该方法的运行中下载器模块。
 
-        原生 `run_module` 只采用「第一个」返回结果的模块，配了 qB + TR 也只看得到 qB，
-        所以要自己枚举全部模块再合并。
-        """
-        try:
-            from app.application.module import get_module_manager
-            return list(get_module_manager().get_running_modules(method) or [])
-        except Exception as err:  # noqa: BLE001
-            logger.debug(f"【下载任务监控】枚举下载器模块失败：{err}")
-            return []
-
-    @staticmethod
-    def _downloader_names() -> List[str]:
-        """取全部下载器实例名（如 qbittorrent / transmisson）。
-
-        注意：模块方法传 `downloader=None` 时走 `get_instance(None)`，多实例或未设默认实例
-        会返回 None 直接不执行 —— 所以广播操作必须按实例名逐个调用。
-        """
-        try:
-            from app.sdk.services import DownloaderHelper
-            return [str(k) for k in (DownloaderHelper().get_configs() or {}).keys()]
-        except Exception as err:  # noqa: BLE001
-            logger.debug(f"【下载任务监控】读取下载器实例名失败：{err}")
-            return []
-
-    def _install_bridge(self) -> None:
-        """让 MP 原生「下载管理」看到并管理全部下载器的全部任务。
-
-        原生链路有两处限制：
-        1) `list_torrents` / `start_torrents` / `stop_torrents` / `remove_torrents`
-           都经 `run_module` 分发，只取第一个模块的结果 → 多下载器只剩一个。
-        2) `DownloadTaskService.downloading()` 固定 `status=DOWNLOADING` 且
-           `include_all_tags=False` → 只列带系统标签的下载中任务。
-
-        这里在未指定下载器时合并全部模块、全部状态，并把暂停/开始/删除广播到所有模块；
-        指定了下载器（`name`/`downloader` 非空）时完全走原生逻辑，不改变原有行为。
-        """
-        from app.chain.download import DownloadChain
-        if getattr(DownloadChain, "_dm_bridge_installed", False):
-            return
-        plugin = self
-        prev_downloading = DownloadChain.downloading
-        prev_start = DownloadChain.start_torrents
-        prev_stop = DownloadChain.stop_torrents
-        prev_remove = DownloadChain.remove_torrents
-        prev_tag = DownloadChain.set_torrents_tag
-        prev_update = DownloadChain.update_torrent
-
-        def _enabled() -> bool:
-            inst = DownloadMonitor._inst or plugin
-            return bool(getattr(inst, "_enabled", False)
-                        and getattr(inst, "_bridge_native", True))
-
-        def _annotate(chain_self: Any, rows: List[Any]) -> List[Any]:
-            """补全 MP 下载历史归属（媒体/站点/用户），失败不影响列表本身。"""
-            try:
-                hashes = [r.hash for r in rows if getattr(r, "hash", None)]
-                repo = getattr(chain_self, "download_history_repository", None)
-                hmap = repo.get_by_hashes(hashes) if (repo and hashes) else {}
-            except Exception:
-                return rows
-            if not hmap:
-                return rows
-            try:
-                from app.schemas.transfer import DownloadTaskMedia
-            except Exception:
-                return rows
-            for row in rows:
-                hist = hmap.get(getattr(row, "hash", None))
-                if not hist:
-                    continue
-                try:
-                    row.media = DownloadTaskMedia(
-                        media_source=getattr(hist, "media_source", None),
-                        media_id=getattr(hist, "media_id", None),
-                        type=getattr(hist, "type", None),
-                        title=getattr(hist, "title", None),
-                        season=getattr(hist, "seasons", None),
-                        episode=getattr(hist, "episodes", None),
-                        image=getattr(hist, "poster", None),
-                        poster=getattr(hist, "poster", None),
-                        backdrop=getattr(hist, "image", None),
-                    )
-                    row.site_name = getattr(hist, "torrent_site", None)
-                    row.userid = getattr(hist, "userid", None)
-                    row.username = getattr(hist, "username", None)
-                except Exception:
-                    continue
-            return rows
-
-        def _fetch(chain_self: Any, only: Optional[str]) -> List[Any]:
-            """取任务列表：`only` 为空时合并全部下载器，否则只取该下载器。
-
-            两种情况都用「全部状态 + 全部标签」，否则会漏掉做种完成与外部添加的任务。
-            逐个模块调用而不是走 `chain_self.list_torrents`：`run_module` 只采用第一个
-            返回非空结果的模块，指定 `downloader` 时可能被别的模块提前截断。
-            """
-            rows: List[Any] = []
-            seen = set()
-            for mod in DownloadMonitor._downloader_modules("list_torrents"):
-                got = None
-                try:
-                    got = mod.list_torrents(status=None, hashs=None, downloader=only,
-                                            include_all_tags=True)
-                except TypeError:
-                    try:
-                        got = mod.list_torrents(status=None)
-                    except Exception:
-                        got = None
-                except Exception as err:  # noqa: BLE001
-                    logger.debug(f"【下载任务监控】读取模块任务失败：{err}")
-                    got = None
-                for row in got or []:
-                    key = (getattr(row, "downloader", None), getattr(row, "hash", None))
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    rows.append(row)
-            return rows
-
-        def patched_downloading(chain_self: Any, name: Any = None, **kwargs: Any) -> Any:
-            if not _enabled():
-                return prev_downloading(chain_self, name, **kwargs)
-            rows = _fetch(chain_self, name or None)
-            if not rows:
-                return prev_downloading(chain_self, name, **kwargs)
-            return (DownloadMonitor._inst or plugin)._apply_posters(_annotate(chain_self, rows))
-
-        def _owner_of(chain_self: Any, hash_str: Optional[str]) -> Optional[str]:
-            """查某个 hash 真正属于哪个下载器。
-
-            MP 的 `DownloadTaskMutationService` 会自己「猜」下载器，猜错时把请求发给 qB，
-            而 qB 对不存在的 hash 也会返回 success —— 于是界面提示改成功、任务实际没变。
-            这里建一张 hash → 下载器 的短时映射来纠正。
-            """
-            if not hash_str:
-                return None
-            now = time.time()
-            cache = DownloadMonitor._hash_owner
-            if (not cache) or (now - DownloadMonitor._hash_owner_ts > 120):
-                mapping: Dict[str, str] = {}
-                for name in DownloadMonitor._downloader_names():
-                    try:
-                        got = chain_self.list_torrents(hashs=None, downloader=name,
-                                                       include_all_tags=True)
-                    except Exception:
-                        got = None
-                    for row in got or []:
-                        h = getattr(row, "hash", None)
-                        if h:
-                            mapping[str(h)] = name
-                DownloadMonitor._hash_owner = mapping
-                DownloadMonitor._hash_owner_ts = now
-                cache = mapping
-            return cache.get(str(hash_str))
-
-        def _pick_hash(kwargs: Dict[str, Any]) -> Optional[str]:
-            for key in ("hash_string", "hash_str", "hash"):
-                val = kwargs.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-            hashs = kwargs.get("hashs")
-            if isinstance(hashs, str) and hashs.strip():
-                return hashs.strip()
-            if isinstance(hashs, (list, tuple)) and len(hashs) == 1:
-                return str(hashs[0])
-            return None
-
-        def _redirect(chain_self: Any, kwargs: Dict[str, Any]) -> Dict[str, Any]:
-            """把 MP 猜错的 downloader 纠正为 hash 真正所属的下载器。"""
-            given = kwargs.get("downloader")
-            owner = _owner_of(chain_self, _pick_hash(kwargs))
-            if owner and owner != given:
-                fixed = dict(kwargs)
-                fixed["downloader"] = owner
-                logger.info(f"【{self.plugin_name}】纠正下载器 {given} → {owner} "
-                            f"(hash={str(_pick_hash(kwargs))[:12]})")
-                return fixed
-            return kwargs
-
-        def _broadcast(chain_self: Any, method: str, prev: Any,
-                       args: tuple, kwargs: dict) -> Any:
-            if kwargs.get("downloader") or not _enabled():
-                return prev(chain_self, *args, **kwargs)
-            names = DownloadMonitor._downloader_names()
-            if not names:
-                return prev(chain_self, *args, **kwargs)
-            ok = False
-            results = []
-            for name in names:
-                call_kwargs = dict(kwargs)
-                call_kwargs["downloader"] = name
-                try:
-                    rv = prev(chain_self, *args, **call_kwargs)
-                    results.append(f"{name}={rv}")
-                    if rv:
-                        ok = True
-                except Exception as err:  # noqa: BLE001
-                    results.append(f"{name}=E({err})")
-            logger.info(f"【{self.plugin_name}】广播 {method} {args} "
-                        f"{results} → {ok}")
-            return ok
-
-        def patched_start(chain_self: Any, *args: Any, **kwargs: Any) -> Any:
-            return _broadcast(chain_self, "start_torrents", prev_start, args,
-                              _redirect(chain_self, kwargs))
-
-        def patched_stop(chain_self: Any, *args: Any, **kwargs: Any) -> Any:
-            return _broadcast(chain_self, "stop_torrents", prev_stop, args,
-                              _redirect(chain_self, kwargs))
-
-        def patched_remove(chain_self: Any, *args: Any, **kwargs: Any) -> Any:
-            return _broadcast(chain_self, "remove_torrents", prev_remove, args,
-                              _redirect(chain_self, kwargs))
-
-        def patched_set_tag(chain_self: Any, *args: Any, **kwargs: Any) -> Any:
-            """标签设置同样按实例名广播，否则 qB 先返回会让 TR 任务静默失败。"""
-            return _broadcast(chain_self, "set_torrents_tag", prev_tag, args,
-                              _redirect(chain_self, kwargs))
-
-        def patched_update_torrent(chain_self: Any, *args: Any, **kwargs: Any) -> Any:
-            """限速/Tracker/保存目录/分类/分享率修改：按实例名广播并合并各字段结果。"""
-            if not _enabled():
-                return prev_update(chain_self, *args, **kwargs)
-            kwargs = _redirect(chain_self, kwargs)
-            if kwargs.get("downloader"):
-                return prev_update(chain_self, *args, **kwargs)
-            names = DownloadMonitor._downloader_names()
-            if not names:
-                return prev_update(chain_self, *args, **kwargs)
-            merged: Dict[str, bool] = {}
-            results = []
-            for name in names:
-                call_kwargs = dict(kwargs)
-                call_kwargs["downloader"] = name
-                try:
-                    rv = prev_update(chain_self, *args, **call_kwargs) or {}
-                except Exception as err:  # noqa: BLE001
-                    results.append(f"{name}=E({err})")
-                    continue
-                results.append(f"{name}={rv}")
-                if isinstance(rv, dict):
-                    for key, val in rv.items():
-                        if val:
-                            merged[key] = True
-                        else:
-                            merged.setdefault(key, False)
-            logger.info(f"【{self.plugin_name}】广播 update_torrent {results} → {merged}")
-            return merged or None
-
-        DownloadChain.downloading = patched_downloading
-        DownloadChain.start_torrents = patched_start
-        DownloadChain.stop_torrents = patched_stop
-        DownloadChain.remove_torrents = patched_remove
-        DownloadChain.set_torrents_tag = patched_set_tag
-        DownloadChain.update_torrent = patched_update_torrent
-        DownloadChain._dm_bridge_installed = True
-        DownloadChain._dm_bridge_prev = {
-            "downloading": prev_downloading,
-            "start_torrents": prev_start,
-            "stop_torrents": prev_stop,
-            "remove_torrents": prev_remove,
-            "set_torrents_tag": prev_tag,
-            "update_torrent": prev_update,
-        }
-        logger.info(f"【{self.plugin_name}】已桥接原生下载管理：全部下载器 + 全部状态 + 标签/限速")
-
-    def _uninstall_bridge(self) -> None:
-        """还原原生方法，避免插件停用后仍被补丁接管。"""
-        try:
-            from app.chain.download import DownloadChain
-        except Exception:
-            return
-        prev = getattr(DownloadChain, "_dm_bridge_prev", None)
-        if not prev:
-            return
-        for attr, fn in prev.items():
-            setattr(DownloadChain, attr, fn)
-        DownloadChain._dm_bridge_installed = False
-        DownloadChain._dm_bridge_prev = {}
-        logger.info(f"【{self.plugin_name}】已解除原生下载管理桥接")
 
     def get_state(self) -> bool:
         return self._enabled
 
     def stop_service(self) -> None:
         """插件停用/卸载时还原原生方法。"""
-        self._uninstall_bridge()
         return None
 
     # ------------------------------------------------------------------ 配置表单
@@ -743,7 +397,6 @@ class DownloadMonitor(_PluginBase):
         rows = [
             {"component": "VRow", "content": [
                 col(4, switch("enabled", "启用插件")),
-                col(4, switch("bridge_native", "桥接原生下载管理")),
                 col(4, field("downloaders", "统计的下载器(逗号分隔)", "留空=全部")),
                 col(4, switch("poster_fill", "自动补封面（TMDB）")),
             ]},
@@ -755,7 +408,7 @@ class DownloadMonitor(_PluginBase):
                                            "改标签 / 限速；关闭则恢复 MP 原生行为。"}}),
             ]},
         ]
-        defaults = {"enabled": False, "bridge_native": True, "downloaders": "", "poster_fill": True}
+        defaults = {"enabled": False, "downloaders": "", "poster_fill": True}
         return [{"component": "VForm", "content": rows}], defaults
 
     # ------------------------------------------------------------------ 插件页
@@ -793,471 +446,622 @@ class DownloadMonitor(_PluginBase):
     _TR_STATUS = {0: "stopped", 1: "check pending", 2: "checking", 3: "download pending",
                   4: "downloading", 5: "seed pending", 6: "seeding"}
 
-    @classmethod
-    def _raw_fields(cls, item: Any) -> Tuple[str, float, float, str]:
-        """从原始任务对象里取 (状态文本, 进度%, 上传速度B/s, hash)。
-
-        qBittorrent 用 dict（state/progress/upspeed），Transmission 用对象或 dict
-        （status/percentDone 或 percent_done/rateUpload 或 rate_upload），两种都要兼容。
-        """
-        raw: Any = ""
-        prog: Any = 0
-        ups: Any = 0
-        try:
-            if hasattr(item, "get"):
-                raw = item.get("state")
-                if raw in (None, ""):
-                    raw = item.get("status")
-                prog = item.get("progress")
-                if prog is None:
-                    prog = item.get("percentDone", item.get("percent_done"))
-                ups = item.get("upspeed")
-                if ups is None:
-                    ups = item.get("rateUpload", item.get("rate_upload"))
-            else:
-                raw = getattr(item, "status", None)
-                if raw in (None, ""):
-                    raw = getattr(item, "state", "")
-                prog = getattr(item, "percent_done", None)
-                if prog is None:
-                    prog = getattr(item, "percentDone", None)
-                if prog is None:
-                    prog = getattr(item, "progress", 0)
-                ups = getattr(item, "rate_upload", None)
-                if ups is None:
-                    ups = getattr(item, "rateUpload", 0)
-        except Exception:  # noqa: BLE001
-            return "", 0.0, 0.0, ""
-        if isinstance(raw, int) or (isinstance(raw, str) and raw.strip().isdigit()):
-            raw = cls._TR_STATUS.get(int(raw), "")
-        try:
-            prog_f = float(prog or 0)
-        except Exception:  # noqa: BLE001
-            prog_f = 0.0
-        if prog_f <= 1.0:  # 0-1 比例 → 百分比
-            prog_f *= 100
-        try:
-            ups_f = float(ups or 0)
-        except Exception:  # noqa: BLE001
-            ups_f = 0.0
-        hash_val = ""
-        try:
-            if hasattr(item, "get"):
-                hash_val = str(item.get("hash") or item.get("hashString") or "")
-            else:
-                hash_val = str(getattr(item, "hash_string", "") or getattr(item, "hash", "") or "")
-        except Exception:  # noqa: BLE001
-            hash_val = ""
-        return str(raw or "").strip().lower(), prog_f, ups_f, hash_val.strip().lower()
-
-    @classmethod
-    def _bucket_of(cls, raw: str, prog: float) -> str:
-        hit = cls._RAW_BUCKET.get(raw)
-        if hit:
-            return hit
-        return "completed" if prog >= 99.9 else "downloading"
-
-    @staticmethod
-    def _empty_stat() -> Dict[str, int]:
-        stat = {key: 0 for key, _, _ in DownloadMonitor._STAT_ITEMS}
-        stat["total"] = 0
-        stat["other"] = 0
-        return stat
-
-    def _raw_stats(self) -> Dict[str, Dict[str, int]]:
-        """按下载器实例统计原生状态；带 10 秒缓存，避免拖慢页面。"""
-        now = time.time()
-        if DownloadMonitor._raw_stats_cache and now - DownloadMonitor._raw_stats_ts < 10:
-            return DownloadMonitor._raw_stats_cache
-        result: Dict[str, Dict[str, int]] = {}
-        try:
-            from app.application.module import get_module_manager
-            mods = list(get_module_manager().get_running_modules("list_torrents") or [])
-        except Exception as err:  # noqa: BLE001
-            logger.debug(f"【下载任务监控】枚举下载器模块失败：{err}")
-            return result
-        merged = self._empty_stat()
-        seen_hash: set = set()
-        seen_up: set = set()
-        for name in DownloadMonitor._downloader_names():
-            for mod in mods:
-                try:
-                    inst = mod.get_instance(name)
-                except Exception:  # noqa: BLE001
-                    inst = None
-                if not inst:
-                    continue
-                items = None
-                try:
-                    got = inst.get_torrents()
-                    items = got[0] if isinstance(got, tuple) else got
-                except Exception as err:  # noqa: BLE001
-                    logger.debug(f"【下载任务监控】读取 {name} 原始任务失败：{err}")
-                if items is None:
-                    continue
-                stat = self._empty_stat()
-                for item in items:
-                    raw, prog, ups, hash_val = self._raw_fields(item)
-                    bucket = self._bucket_of(raw, prog)
-                    stat["total"] += 1
-                    if bucket in stat:
-                        stat[bucket] += 1
-                    else:
-                        stat["other"] += 1
-                    if ups > 0:  # 上传中＝当前真有上传流量（做种中的活跃子集）
-                        stat["uploading"] += 1
-                    # 同一个种子可能同时挂在两个下载器上，跨下载器按 hash 去重
-                    if hash_val and hash_val not in seen_hash:
-                        seen_hash.add(hash_val)
-                        merged["total"] += 1
-                        if bucket in merged:
-                            merged[bucket] += 1
-                        else:
-                            merged["other"] += 1
-                    if ups > 0 and (not hash_val or hash_val not in seen_up):
-                        if hash_val:
-                            seen_up.add(hash_val)
-                        merged["uploading"] += 1
-                result[name] = stat
-                break
-        DownloadMonitor._raw_stats_cache = result
-        DownloadMonitor._raw_merged = merged
-        DownloadMonitor._raw_stats_ts = now
-        return result
-
-    def _stat_tile(self, label: str, value: int, icon: str, md: int = 3) -> dict:
-        """下载器卡片里的一个小指标块。"""
-        return {"component": "VCol", "props": {"cols": 6, "md": md}, "content": [
-            {"component": "div", "props": {"class": "text-caption text-medium-emphasis"},
-             "text": label},
-            {"component": "div", "props": {"class": "text-subtitle-2 font-weight-bold"},
-             "text": str(value)},
-        ]}
 
     # ------------------------------------------------- 插件页
-    def get_page(self) -> Optional[List[dict]]:
-        """插件页：全局统计（原生状态 7 分类）+ 每个下载器单独一张卡。"""
-        stats = self._raw_stats()
-
-        def btn(text: str, icon: str, color: str, onclick: str, variant: str = "flat") -> dict:
-            return {"component": "VBtn",
-                    "props": {"color": color, "variant": variant, "block": True,
-                              "prepend-icon": icon, "onclick": onclick},
-                    "text": text}
-
-        rescan_js = (
-            "function(e) {"
-            "  window.MoviePilotAPI.post('plugin/DownloadMonitor/rescan', {})"
-            "    .then(function(r) {"
-            "      if (!r || r.success === false) { alert((r && r.message) || '失败'); return; }"
-            "      alert(r.message || '已重建缓存');"
-            "    })"
-            "    .catch(function(err) { console.error(err); alert('失败，请查看日志'); });"
-            "}"
-        )
-        poster_js = (
-            "function(e) {"
-            "  window.MoviePilotAPI.post('plugin/DownloadMonitor/fill_posters', {})"
-            "    .then(function(r) {"
-            "      if (!r || r.success === false) { alert((r && r.message) || '失败'); return; }"
-            "      alert(r.message || '已入队');"
-            "    })"
-            "    .catch(function(err) { console.error(err); alert('失败，请查看日志'); });"
-            "}"
-        )
-
-        fe_js = (
-            "function(e) {"
-            "  window.MoviePilotAPI.post('plugin/DownloadMonitor/fe_fix', {})"
-            "    .then(function(r) {"
-            "      if (!r || r.success === false) { alert((r && r.message) || '失败'); return; }"
-            "      alert(r.message || '已恢复');"
-            "      if (window.location && window.location.reload) { window.location.reload(); }"
-            "    })"
-            "    .catch(function(err) { console.error(err); alert('失败，请查看日志'); });"
-            "}"
-        )
-        fe_status = DownloadMonitor._fe_status()
-        fe_ok = bool(fe_status.get('patched'))
-        fe_text = (
-            f"筛选栏已生效（{fe_status.get('chunk')} · 版本 {fe_status.get('version') or '—'}）"
-            if fe_ok else
-            "筛选栏未生效（MoviePilot 升级后前端补丁会丢失），点右侧按钮一键恢复"
-        )
-        content: List[dict] = []
-        if not stats:
-            content.append({"component": "VRow", "content": [
-                {"component": "VCol", "props": {"cols": 12}, "content": [
-                    {"component": "VAlert",
-                     "props": {"type": "warning", "variant": "tonal",
-                               "title": "读不到下载器",
-                               "text": "没有可用的下载器实例，请先在「设置-下载器」里配置并启用。"}}]}]})
-            return content
-
-        # ---- 全局合计 ----
-        total = dict(DownloadMonitor._raw_merged) or self._empty_stat()
-        if not total.get("total"):
-            total = self._empty_stat()
-            for stat in stats.values():
-                for key in total:
-                    total[key] += stat.get(key, 0)
-
-        def card(stat: Dict[str, int], tile_md: int = 3, per_row: int = 4) -> List[dict]:
-            """把 7 项指标排成若干行；tile_md 控制每个指标占的宽度。"""
-            tiles = [self._stat_tile(label, stat.get(key, 0), icon, tile_md)
-                     for key, label, icon in self._STAT_ITEMS]
-            return [{"component": "VRow", "content": tiles[i:i + per_row]}
-                    for i in range(0, len(tiles), per_row)]
-
-        content.append({"component": "VRow", "content": [
-            {"component": "VCol", "props": {"cols": 12}, "content": [
-                {"component": "VCard", "props": {"variant": "tonal", "color": "primary"},
-                 "content": [{"component": "VCardText", "content": [
-                     {"component": "div",
-                      "props": {"class": "text-subtitle-2 font-weight-bold mb-2"},
-                      "text": f"全部下载器（去重共 {total['total']} 个任务）"}] + card(total)}]}]}]})
-
-        # ---- 动作按钮（已移除「打开原生下载管理」）----
-        content.append({"component": "VRow", "content": [
-            {"component": "VCol", "props": {"cols": 12, "md": 6},
-             "content": [btn("重建任务归属缓存", "mdi-cached", "info", rescan_js, "tonal")]},
-            {"component": "VCol", "props": {"cols": 12, "md": 6},
-             "content": [btn("补全任务封面", "mdi-image-search", "primary", poster_js, "tonal")]},
-        ]})
-        content.append({"component": "VRow", "content": [
-            {"component": "VCol", "props": {"cols": 12, "md": 8}, "content": [
-                {"component": "VAlert",
-                 "props": {"type": "success" if fe_ok else "warning", "variant": "tonal",
-                           "density": "compact", "title": "下载管理筛选栏",
-                           "text": fe_text}}]},
-            {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [
-                btn("恢复下载管理筛选栏", "mdi-restore", "warning", fe_js, "tonal")]},
-        ]})
-
-        # ---- 每个下载器一张卡 ----
-        dl_cols: List[dict] = []
-        for name in sorted(stats):
-            stat = stats[name]
-            dl_cols.append({
-                "component": "VCol", "props": {"cols": 12, "md": 6}, "content": [
-                    {"component": "VCard", "props": {"variant": "outlined", "height": "100%"},
-                     "content": [{"component": "VCardText", "content": [
-                         {"component": "div",
-                          "props": {"class": "text-subtitle-2 font-weight-bold mb-2"},
-                          "text": f"{name}（共 {stat['total']} 个任务）"},
-                     ] + card(stat, tile_md=6, per_row=2)}]}]})
-        # 固定两个框一行，从左到右排列，数量不足时只占一半宽度
-        for i in range(0, len(dl_cols), 2):
-            content.append({"component": "VRow", "content": dl_cols[i:i + 2]})
-
-        content.append({"component": "VRow", "content": [
-            {"component": "VCol", "props": {"cols": 12}, "content": [
-                {"component": "VAlert",
-                 "props": {"type": "info", "variant": "tonal", "title": "统计说明",
-                           "text": "下载中 / 做种中 / 暂停 / 停止 / 错误均取下载器原生状态；"
-                                   "上传中＝当前确有上传流量（做种中的活跃子集，与做种中重叠）；"
-                                   "完成＝已下完但当前未做种；全部合计按 hash 去重"
-                                   "（部分种子同时挂在两个下载器上）。"}}]}]})
-        return content
 
 
     # ================= 前端筛选栏补丁（升级后一键恢复） =================
-    @classmethod
-    def _fe_chunk(cls) -> Optional[Path]:
-        """找到当前的下载管理 chunk（升级后文件名会变）。"""
-        assets = Path('/public/assets')
-        if not assets.exists():
-            return None
-        files = list(assets.glob('downloading-*.js'))
-        if not files:
-            return None
-        return max(files, key=lambda p: p.stat().st_mtime)
+
+
+    _dl_cfg: List[Dict[str, Any]] = []
+    _dl_cfg_ts: float = 0.0
+    _DL_CFG_TTL = 60.0
 
     @classmethod
-    def _fe_status(cls) -> Dict[str, Any]:
-        """检查筛选栏补丁与缓存穿透版本是否到位。"""
-        chunk = cls._fe_chunk()
-        out: Dict[str, Any] = {'chunk': None, 'patched': False, 'busted': False,
-                               'version': None, 'writable': False}
-        if not chunk:
-            out['message'] = '找不到 /public/assets/downloading-*.js'
-            return out
-        out['chunk'] = chunk.name
+    def _ensure_dl_cfg(cls) -> None:
+        """下载器清单带 TTL 缓存：MP 设置里新增/修改下载器后，最多 60 秒自动生效。
+
+        历史问题：原先只在缓存为空时加载一次，用户新增下载器后插件一直拿旧清单，
+        表现为「新下载器无法自动关联」，甚至用着已失效的连接参数。
+        """
+        if not cls._dl_cfg or (time.time() - float(cls._dl_cfg_ts or 0)) > cls._DL_CFG_TTL:
+            cls._load_dl_cfg()
+
+    @classmethod
+    def _load_dl_cfg(cls) -> None:
+        """从 MP 系统配置里读下载器连接信息（只在应用上下文里可用）。"""
         try:
-            txt = chunk.read_text(encoding='utf-8', errors='ignore')
-            out['patched'] = cls._FE_MARK in txt
-            out['writable'] = os.access(chunk, os.W_OK)
-            idx = Path('/public/index.html')
-            html = idx.read_text(encoding='utf-8', errors='ignore')
-            m = re.search(r'main-[\w-]+\.js\?v=(\w+)', html)
-            out['version'] = m.group(1) if m else None
-            out['busted'] = bool(m)
+            from app.db.systemconfig_oper import SystemConfigOper
+            cfgs = SystemConfigOper().get('Downloaders') or []
+            cls._dl_cfg = list(cfgs)
+            cls._dl_cfg_ts = time.time()
+            logger.info(f'【下载任务监控】已载入 {len(cls._dl_cfg)} 个下载器配置用于取添加日期')
         except Exception as err:  # noqa: BLE001
-            out['message'] = f'读取失败: {err}'
+            cls._dl_cfg = []
+            cls._dl_cfg_ts = time.time()
+            logger.warning(f'【下载任务监控】读取下载器配置失败：{err}')
+
+    @staticmethod
+    def _cfg_get(cfg: Dict[str, Any], key: str) -> str:
+        val = cfg.get(key)
+        if not val:
+            sub = cfg.get('config') or {}
+            if isinstance(sub, dict):
+                val = sub.get(key)
+        return str(val or '')
+
+    @classmethod
+    def _fetch_dates(cls) -> Dict[str, int]:
+        """纯 HTTP 直连下载器取添加时间。绝不走 MP 内部下载器对象，避免争锁拖死前端。"""
+        import base64
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+
+        cls._ensure_dl_cfg()
+        out: Dict[str, int] = {}
+        for cfg in list(cls._dl_cfg or []):
+            if not isinstance(cfg, dict):
+                continue
+            typ = str(cfg.get('type') or '').lower()
+            host = cls._cfg_get(cfg, 'host').rstrip('/')
+            if not host:
+                continue
+            user = cls._cfg_get(cfg, 'username')
+            pwd = cls._cfg_get(cfg, 'password')
+            apikey = cls._cfg_get(cfg, 'apikey')
+            try:
+                if 'qb' in typ:
+                    headers: Dict[str, str] = {}
+                    if apikey:
+                        headers['Authorization'] = 'Bearer ' + apikey
+                    else:
+                        body = urllib.parse.urlencode({'username': user, 'password': pwd}).encode()
+                        login = urllib.request.urlopen(
+                            urllib.request.Request(host + '/api/v2/auth/login', data=body), timeout=15)
+                        cookie = (login.headers.get('set-cookie') or '').split(';')[0]
+                        if cookie:
+                            headers['Cookie'] = cookie
+                    req = urllib.request.Request(host + '/api/v2/torrents/info', headers=headers)
+                    items = json.loads(urllib.request.urlopen(req, timeout=40).read() or b'[]')
+                    for it in items or []:
+                        h = str(it.get('hash') or '').lower()
+                        ao = it.get('added_on')
+                        if h and ao:
+                            out[h] = int(ao)
+                elif 'tr' in typ:
+                    headers = {}
+                    if user or pwd:
+                        token = base64.b64encode(f'{user}:{pwd}'.encode()).decode()
+                        headers['Authorization'] = 'Basic ' + token
+                    payload = json.dumps({'method': 'torrent-get',
+                                          'arguments': {'fields': ['hashString', 'addedDate']}}).encode()
+                    req = urllib.request.Request(host + '/transmission/rpc', data=payload,
+                                                 headers=dict(headers))
+                    try:
+                        resp = urllib.request.urlopen(req, timeout=20)
+                    except urllib.error.HTTPError as he:
+                        sid = he.headers.get('X-Transmission-Session-Id') or ''
+                        headers['X-Transmission-Session-Id'] = sid
+                        req = urllib.request.Request(host + '/transmission/rpc', data=payload,
+                                                     headers=headers)
+                        resp = urllib.request.urlopen(req, timeout=40)
+                    data = json.loads(resp.read() or b'{}')
+                    for it in (data.get('arguments') or {}).get('torrents') or []:
+                        h = str(it.get('hashString') or '').lower()
+                        ad = it.get('addedDate')
+                        if h and ad:
+                            out[h] = int(ad)
+            except Exception as err:  # noqa: BLE001
+                logger.warning(f'【下载任务监控】取 {typ} 种子日期失败：{err}')
         return out
 
     @classmethod
-    def _fe_bust(cls, version: str) -> List[str]:
-        """给改过的前端文件加 ?v= 版本号，绕过 Cloudflare 30 天静态缓存。"""
-        touched: List[str] = []
-        public = Path('/public')
-        bak = Path(cls._FE_DIR)
-        bak.mkdir(parents=True, exist_ok=True)
-
-        def backup(p: Path) -> None:
-            dst = bak / (p.name + '.orig')
-            if not dst.exists():
-                dst.write_text(p.read_text(encoding='utf-8', errors='ignore'), encoding='utf-8')
-
-        idx = public / 'index.html'
-        html = idx.read_text(encoding='utf-8', errors='ignore')
-        m_main = re.search(r'\./assets/(main-[\w-]+\.js)', html)
-        m_boot = re.search(r'\./assets/(mf-entry-bootstrap-[\w-]+\.js)', html)
-        if not m_main or not m_boot:
-            raise RuntimeError('index.html 里找不到 main / bootstrap 引用')
-        main_name, boot_name = m_main.group(1), m_boot.group(1)
-
-        # index.html：preload 与 script 引用都带上版本
-        if html.replace('./assets/' + main_name, './assets/' + main_name + '?v=' + version) != html:
-            backup(idx)
-            new_html = re.sub(r'(\./assets/' + re.escape(main_name) + r')(\?v=\w+)?',
-                              r'\1?v=' + version, html)
-            idx.write_text(new_html, encoding='utf-8')
-            touched.append('index.html')
-
-        # bootstrap：它负责加载 main
-        boot = public / 'assets' / boot_name
-        if boot.exists():
-            bt = boot.read_text(encoding='utf-8', errors='ignore')
-            nb = re.sub(r'(\./' + re.escape(main_name) + r')(\?v=\w+)?', r'\1?v=' + version, bt)
-            if nb != bt:
-                backup(boot)
-                boot.write_text(nb, encoding='utf-8')
-                touched.append(boot.name)
-
-        # main：它引用下载管理 chunk
-        main = public / 'assets' / main_name
-        if main.exists():
-            mt = main.read_text(encoding='utf-8', errors='ignore')
-            chunk = cls._fe_chunk()
-            if chunk:
-                nm = re.sub(r'(' + re.escape(chunk.name) + r')(\?v=\w+)?',
-                            r'\1?v=' + version, mt)
-                if nm != mt:
-                    backup(main)
-                    main.write_text(nm, encoding='utf-8')
-                    touched.append(main_name)
-        return touched
+    def _meta_refresh(cls) -> None:
+        """写 /public/dm_meta.json（hash → 添加时间），前端免鉴权读取用于排序。"""
+        try:
+            if not cls._dl_cfg:
+                cls._load_dl_cfg()
+            dates = cls._fetch_dates()
+            if dates:
+                Path('/public/dm_meta.json').write_text(
+                    json.dumps({'dates': dates, 'count': len(dates), 'ts': int(time.time())},
+                               ensure_ascii=False), encoding='utf-8')
+                logger.info(f'【下载任务监控】已更新 {len(dates)} 条种子添加时间')
+        except Exception as err:  # noqa: BLE001
+            logger.warning(f'【下载任务监控】写 dm_meta.json 失败：{err}')
 
     @classmethod
-    def _fe_apply(cls, force: bool = False) -> Dict[str, Any]:
-        """把筛选栏补丁打到当前 chunk 上，并做缓存穿透。幂等，可反复调用。"""
-        chunk = cls._fe_chunk()
-        if not chunk:
-            return {'success': False, 'message': '找不到 /public/assets/downloading-*.js'}
+    def _meta_loop(cls) -> None:
+        """后台定时刷新添加时间（纯 HTTP，不触碰 MP 下载器对象）。"""
         try:
-            txt = chunk.read_text(encoding='utf-8', errors='ignore')
-        except Exception as err:  # noqa: BLE001
-            return {'success': False, 'message': f'读取 chunk 失败: {err}'}
-
-        if cls._FE_MARK in txt and not force:
+            time.sleep(20)
+        except Exception:  # noqa: BLE001
+            return
+        while True:
             try:
-                st = cls._fe_status()
-                ver = st.get('version')
-                if not ver:
-                    ver = 'dmfe' + hashlib.sha1(txt.encode()).hexdigest()[:8]
-                    cls._fe_bust(ver)
-                return {'success': True, 'already': True, 'chunk': chunk.name,
-                        'version': ver, 'message': '筛选栏已存在，无需恢复'}
+                cls._meta_refresh()
             except Exception as err:  # noqa: BLE001
-                return {'success': True, 'already': True, 'chunk': chunk.name,
-                        'message': f'筛选栏已存在（缓存穿透未完成: {err}）'}
+                logger.debug(f'【下载任务监控】定时刷新日期失败：{err}')
+            try:
+                time.sleep(300)
+            except Exception:  # noqa: BLE001
+                return
 
-        # 结构校验：上游改版就不能盲打
-        missing = []
-        if cls._FE_ANCHOR_USER not in txt:
-            missing.append('用户过滤锚点')
-        if cls._FE_ANCHOR_RENDER not in txt:
-            missing.append('列表渲染锚点')
-        if txt.count('_(f)') < 2:
-            missing.append('任务列表渲染引用')
-        if missing:
-            return {'success': False, 'chunk': chunk.name,
-                    'message': 'MoviePilot 前端结构已变化，自动补丁需要人工适配：缺少 ' + '、'.join(missing)}
 
-        bak = Path(cls._FE_DIR)
-        bak.mkdir(parents=True, exist_ok=True)
-        (bak / (chunk.name + '.orig')).write_text(txt, encoding='utf-8')
+    # ================= 独立下载管理页（不依附 MP 原生下载页）=================
 
-        # 1) setup 作用域插入筛选栏状态与过滤逻辑
-        new = txt.replace(cls._FE_ANCHOR_USER,
-                          cls._FE_ANCHOR_USER + cls._FE_HELPER, 1)
-        # 2) 渲染作用域插入节点简写 + 筛选栏 vnode
-        new = new.replace(cls._FE_ANCHOR_RENDER,
-                          '(a,o)=>{const n=K' + cls._FE_ALIAS + ';return d(),t(s,null,['
-                          + cls._FE_BAR, 1)
-        # 3) 只把前两处 _(f) 换成过滤后的列表（后面几处 f 是别的含义）
-        new = new.replace('_(f)', '_(_dmFlt)', 2)
-        if new == txt or cls._FE_MARK not in new:
-            return {'success': False, 'message': '补丁未生效（替换失败）'}
-
-        chunk.write_text(new, encoding='utf-8')
-        version = 'dmfe' + hashlib.sha1(new.encode()).hexdigest()[:8]
-        touched: List[str] = []
-        try:
-            touched = cls._fe_bust(version)
-        except Exception as err:  # noqa: BLE001
-            logger.warning(f'[DownloadMonitor] 缓存穿透失败: {err}')
-
-        # 回读校验
-        back = chunk.read_text(encoding='utf-8', errors='ignore')
-        ok = cls._FE_MARK in back and back.count('_dmFlt') >= 5
-        return {'success': ok, 'chunk': chunk.name, 'version': version,
-                'size_before': len(txt), 'size_after': len(back),
-                'busted': touched,
-                'message': ('筛选栏已恢复：' + chunk.name + '，请刷新页面') if ok else '写入后校验失败'}
-
-    def api_fe_fix(self) -> dict:
-        """恢复前端下载管理筛选栏（升级后一键重打）。"""
-        return DownloadMonitor._fe_apply(force=False)
-
-    def api_fe_status(self) -> dict:
-        """查询筛选栏补丁状态。"""
-        st = DownloadMonitor._fe_status()
-        st['success'] = True
-        return st
-
+    _tor_cache: Dict[str, Any] = {"ts": 0.0, "rows": []}
+    _tor_lock = threading.Lock()
 
     @classmethod
-    def _fe_autopatch(cls) -> None:
-        """启动后自检：筛选栏丢失就自动重打（升级后无需手动点）。"""
+    def _dl_endpoints(cls) -> List[Dict[str, Any]]:
+        """整理下载器连接参数。纯 HTTP 直连，绝不触碰 MP 下载器对象（会争锁）。"""
+        cls._ensure_dl_cfg()
+        out: List[Dict[str, Any]] = []
+        for cfg in list(cls._dl_cfg or []):
+            if not isinstance(cfg, dict):
+                continue
+            typ = str(cfg.get("type") or "").lower()
+            host = cls._cfg_get(cfg, "host").rstrip("/")
+            if not host:
+                logger.warning(f"【增强下载管理】下载器 {cfg.get('name')} 未配置 host，已跳过")
+                continue
+            if not host.startswith(("http://", "https://")):
+                logger.warning(f"【增强下载管理】下载器 {cfg.get('name')} 的 host 不是完整地址（{host}），"
+                               f"已跳过；请在 MP 设置里填 http://IP:端口")
+                continue
+            kind = "qb" if "qb" in typ else ("tr" if "tr" in typ else typ)
+            out.append({
+                "kind": kind,
+                "name": str(cfg.get("name") or typ or kind),
+                "host": host,
+                "user": cls._cfg_get(cfg, "username"),
+                "pwd": cls._cfg_get(cfg, "password"),
+                "apikey": cls._cfg_get(cfg, "apikey"),
+            })
+        return out
+
+    @staticmethod
+    def _http(url: str, data: Optional[bytes] = None, headers: Optional[Dict[str, str]] = None,
+              timeout: int = 30, method: Optional[str] = None) -> bytes:
+        import urllib.request
+        req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+        return urllib.request.urlopen(req, timeout=timeout).read()
+
+    @classmethod
+    def _qb_headers(cls, ep: Dict[str, Any]) -> Dict[str, str]:
+        """qB 鉴权：首选 apikey（Bearer），否则账号登录拿 cookie。"""
+        import urllib.parse
+        import urllib.request
+        if ep.get("apikey"):
+            return {"Authorization": "Bearer " + str(ep["apikey"])}
+        body = urllib.parse.urlencode({"username": ep.get("user") or "",
+                                       "password": ep.get("pwd") or ""}).encode()
+        req = urllib.request.Request(ep["host"] + "/api/v2/auth/login", data=body)
+        resp = urllib.request.urlopen(req, timeout=15)
+        resp.read()
+        cookie = (resp.headers.get("set-cookie") or "").split(";")[0]
+        return {"Cookie": cookie} if cookie else {}
+
+    @classmethod
+    def _qb_rows(cls, ep: Dict[str, Any]) -> List[Dict[str, Any]]:
+        headers = cls._qb_headers(ep)
+        raw = cls._http(ep["host"] + "/api/v2/torrents/info", headers=headers, timeout=45)
+        items = json.loads(raw or b"[]") or []
+        rows = []
+        for it in items:
+            state_raw = str(it.get("state") or "").lower()
+            prog = float(it.get("progress") or 0) * 100
+            if "error" in state_raw or "missing" in state_raw:
+                state = "error"
+            elif state_raw.startswith("paused") or state_raw.startswith("stopped"):
+                state = "paused"
+            elif state_raw.startswith(("uploading", "stalledup", "forcedup", "queuedup", "checkingup")):
+                state = "seeding" if prog >= 99.9 else "completed"
+            else:
+                state = "completed" if prog >= 99.9 else "downloading"
+            tags = [t.strip() for t in str(it.get("tags") or "").split(",") if t.strip()]
+            rows.append({
+                "hash": str(it.get("hash") or "").lower(),
+                "name": str(it.get("name") or ""),
+                "downloader": ep["name"],
+                "state": state,
+                "state_text": _QB_STATE.get(state_raw, state_raw or "未知"),
+                "progress": round(prog, 2),
+                "size": int(it.get("size") or 0),
+                "dlspeed": int(it.get("dlspeed") or 0),
+                "upspeed": int(it.get("upspeed") or 0),
+                "ratio": round(float(it.get("ratio") or 0), 3),
+                "added_on": int(it.get("added_on") or 0),
+                "labels": tags,
+                "save_path": str(it.get("save_path") or ""),
+                "category": str(it.get("category") or ""),
+                "error": "",
+            })
+        return rows
+
+    @classmethod
+    def _tr_rpc(cls, ep: Dict[str, Any], payload: Dict[str, Any],
+                sid: str = "") -> Dict[str, Any]:
+        import base64
+        import urllib.error
+        headers: Dict[str, str] = {"Content-Type": "application/json"}
+        if ep.get("user") or ep.get("pwd"):
+            headers["Authorization"] = "Basic " + base64.b64encode(
+                f"{ep.get('user') or ''}:{ep.get('pwd') or ''}".encode()).decode()
+        if sid:
+            headers["X-Transmission-Session-Id"] = sid
+        data = json.dumps(payload).encode()
         try:
-            time.sleep(6)
-            st = cls._fe_status()
-            if st.get('patched') and st.get('version'):
-                logger.info(f"[DownloadMonitor] 筛选栏补丁在位（{st.get('chunk')} v={st.get('version')}）")
-                return
-            res = cls._fe_apply()
-            logger.info(f"[DownloadMonitor] 筛选栏自动恢复: {res.get('message')}")
-        except Exception as err:  # noqa: BLE001
-            logger.warning(f'[DownloadMonitor] 筛选栏自动恢复失败: {err}')
+            return json.loads(cls._http(ep["host"] + "/transmission/rpc", data=data,
+                                        headers=headers, timeout=45) or b"{}")
+        except urllib.error.HTTPError as he:
+            new_sid = he.headers.get("X-Transmission-Session-Id") or ""
+            if not new_sid:
+                raise
+            headers["X-Transmission-Session-Id"] = new_sid
+            return json.loads(cls._http(ep["host"] + "/transmission/rpc", data=data,
+                                        headers=headers, timeout=45) or b"{}")
+
+    @classmethod
+    def _tr_rows(cls, ep: Dict[str, Any]) -> List[Dict[str, Any]]:
+        fields = ["hashString", "name", "status", "percentDone", "totalSize", "rateDownload",
+                  "rateUpload", "uploadRatio", "addedDate", "labels", "downloadDir",
+                  "errorString"]
+        data = cls._tr_rpc(ep, {"method": "torrent-get", "arguments": {"fields": fields}})
+        items = (data.get("arguments") or {}).get("torrents") or []
+        rows = []
+        for it in items:
+            status = int(it.get("status") or 0)
+            prog = float(it.get("percentDone") or 0) * 100
+            err = str(it.get("errorString") or "")
+            if status < 0 or (err and "no error" not in err.lower()):
+                state = "error"
+            elif status == 0:
+                state = "paused"
+            elif status in (5, 6):
+                state = "seeding"
+            elif prog >= 99.9:
+                state = "completed"
+            else:
+                state = "downloading"
+            rows.append({
+                "hash": str(it.get("hashString") or "").lower(),
+                "name": str(it.get("name") or ""),
+                "downloader": ep["name"],
+                "state": state,
+                "state_text": _TR_STATE.get(str(it.get("status")), f"状态{status}"),
+                "progress": round(prog, 2),
+                "size": int(it.get("totalSize") or 0),
+                "dlspeed": int(it.get("rateDownload") or 0),
+                "upspeed": int(it.get("rateUpload") or 0),
+                "ratio": round(float(it.get("uploadRatio") or 0), 3),
+                "added_on": int(it.get("addedDate") or 0),
+                "labels": [str(x) for x in (it.get("labels") or [])],
+                "save_path": str(it.get("downloadDir") or ""),
+                "category": "",
+                "error": err if state == "error" else "",
+            })
+        return rows
+
+    @classmethod
+    def _fetch_rows(cls, force: bool = False) -> List[Dict[str, Any]]:
+        """拉取全部下载器的全部任务（带 4 秒缓存，避免前端轮询打爆下载器）。"""
+        rows = cls._fetch_rows_ex(force=force)[0]
+        return rows
+
+    @classmethod
+    def _fetch_rows_ex(cls, force: bool = False) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """返回 (任务列表, 下载器状态清单)。下载器取失败也会出现在清单里并带错误信息。"""
+        now = time.time()
+        with cls._tor_lock:
+            if not force and now - float(cls._tor_cache.get("ts") or 0) < 4:
+                return (list(cls._tor_cache.get("rows") or []),
+                        list(cls._tor_cache.get("dls") or []))
+        rows: List[Dict[str, Any]] = []
+        dls: List[Dict[str, Any]] = []
+        for ep in cls._dl_endpoints():
+            got = 0
+            ok = True
+            err_text = ""
+            try:
+                if ep["kind"] == "qb":
+                    part = cls._qb_rows(ep)
+                elif ep["kind"] == "tr":
+                    part = cls._tr_rows(ep)
+                else:
+                    part = []
+                rows.extend(part)
+                got = len(part)
+            except Exception as err:  # noqa: BLE001
+                ok = False
+                err_text = str(err)[:160]
+                logger.warning(f"【增强下载管理】读取 {ep.get('name')} 任务失败：{err}")
+            dls.append({"name": ep["name"], "kind": ep["kind"], "ok": ok,
+                        "error": err_text, "count": got})
+        with cls._tor_lock:
+            cls._tor_cache = {"ts": time.time(), "rows": rows, "dls": dls}
+        return rows, dls
+
+    def api_torrents(self, force: bool = False) -> dict:
+        """全部任务列表（含标签、添加时间、进度、速度），供独立页面渲染。"""
+        rows, dls = self._fetch_rows_ex(force=bool(force))
+        labels: Dict[str, int] = {}
+        stats = {"all": len(rows), "downloading": 0, "seeding": 0, "paused": 0,
+                 "completed": 0, "error": 0, "dlspeed": 0, "upspeed": 0}
+        for r in rows:
+            if r["state"] in stats:
+                stats[r["state"]] += 1
+            stats["dlspeed"] += r["dlspeed"]
+            stats["upspeed"] += r["upspeed"]
+            for lb in r["labels"]:
+                labels[lb] = labels.get(lb, 0) + 1
+        for r in rows:
+            key = self._poster_key(r.get("name"))
+            r["poster"] = DownloadMonitor._poster_cache.get(key, "") if key else ""
+        return {"success": True, "count": len(rows), "rows": rows,
+                "labels": sorted(labels.items(), key=lambda x: -x[1]),
+                "downloaders": dls, "stats": stats, "ts": int(time.time())}
+
+    def api_action(self, action: str = "", hashes: str = "", downloader: str = "",
+                   delete_files: bool = False) -> dict:
+        """暂停 / 开始 / 删除。hashes 用逗号分隔；downloader 留空则自动按 hash 定位。"""
+        hs = [h.strip().lower() for h in str(hashes or "").split(",") if h.strip()]
+        if not hs:
+            return {"success": False, "message": "缺少 hashes"}
+        if action not in ("pause", "resume", "delete"):
+            return {"success": False, "message": f"不支持的操作：{action}"}
+        # 建立 hash → 下载器 的映射（同时覆盖未指定 downloader 的情况）
+        by_hash: Dict[str, Dict[str, Any]] = {}
+        try:
+            for r in self._fetch_rows():
+                by_hash[r["hash"]] = r
+        except Exception:  # noqa: BLE001
+            pass
+        eps = {ep["name"]: ep for ep in self._dl_endpoints()}
+        groups: Dict[str, List[str]] = {}
+        for h in hs:
+            name = downloader
+            if not name:
+                row = by_hash.get(h) or {}
+                name = str(row.get("downloader") or "")
+            if not name and len(eps) == 1:
+                name = next(iter(eps))
+            if not name:
+                continue
+            groups.setdefault(name, []).append(h)
+        done, errors = 0, []
+        for name, group in groups.items():
+            ep = eps.get(name)
+            if not ep:
+                errors.append(f"未知下载器 {name}")
+                continue
+            try:
+                if ep["kind"] == "qb":
+                    headers = self._qb_headers(ep)
+                    headers["Content-Type"] = "application/x-www-form-urlencoded"
+                    if action == "delete":
+                        body = f"hashes={'|'.join(group)}&deleteFiles={'true' if delete_files else 'false'}"
+                        self._http(ep["host"] + "/api/v2/torrents/delete", data=body.encode(),
+                                   headers=headers, timeout=45)
+                    else:
+                        path = "/api/v2/torrents/pause" if action == "pause" else "/api/v2/torrents/resume"
+                        self._http(ep["host"] + path, data=f"hashes={'|'.join(group)}".encode(),
+                                   headers=headers, timeout=45)
+                elif ep["kind"] == "tr":
+                    method = {"pause": "torrent-stop", "resume": "torrent-start",
+                              "delete": "torrent-remove"}[action]
+                    args: Dict[str, Any] = {"ids": group}
+                    if action == "delete":
+                        args["delete-local-data"] = bool(delete_files)
+                    res = self._tr_rpc(ep, {"method": method, "arguments": args})
+                    if str(res.get("result")) != "success":
+                        errors.append(f"{name}: {res.get('result')}")
+                        continue
+                done += len(group)
+            except Exception as err:  # noqa: BLE001
+                errors.append(f"{name}: {err}")
+        with self._tor_lock:
+            self._tor_cache = {"ts": 0.0, "rows": []}
+        return {"success": not errors, "done": done, "errors": errors, "action": action}
+
+    @staticmethod
+    def get_page() -> Optional[List[dict]]:
+        """Vue 联邦页已接管全部 UI；原生插件详情页不再渲染内容（抽象方法必须实现）。"""
+        return None
+
+    @staticmethod
+    def get_render_mode() -> Tuple[str, str]:
+        """使用 Vue 联邦组件渲染独立页面（产物在 frontend/dist/assets）。"""
+        return "vue", "frontend/dist/assets"
+
+    def get_sidebar_nav(self) -> List[Dict[str, Any]]:
+        """在侧边栏「整理」分组加入「增强下载管理」入口。"""
+        return [{
+            "nav_key": "main",
+            "title": "增强下载管理",
+            "icon": "mdi-download-box",
+            "section": "organize",
+            "permission": "admin",
+            "order": 20,
+        }]
 
     def get_api(self) -> List[Dict[str, Any]]:
+        """独立页所需的最小接口集：直连下载器的任务读写 + 封面补全。"""
         return [
-            {"path": "/rescan", "endpoint": self.api_rescan, "methods": ["POST"],
-             "summary": "重建任务归属缓存",
-             "description": "清空 hash → 下载器 的映射缓存，下次操作时自动重建"},
+            {"path": "/torrents", "endpoint": self.api_torrents, "methods": ["GET"],
+             "auth": "bear",
+             "summary": "全部下载任务",
+             "description": "纯 HTTP 直连 qB / Transmission，返回含标签、添加时间、进度、速度的统一列表"},
+            {"path": "/action", "endpoint": self.api_action, "methods": ["GET", "POST"],
+             "auth": "bear",
+             "summary": "任务操作",
+             "description": "action=pause|resume|delete，hashes 逗号分隔，delete_files 是否删文件"},
             {"path": "/posters", "endpoint": self.api_posters, "methods": ["GET"],
+             "auth": "bear",
              "summary": "封面缓存统计"},
             {"path": "/fill_posters", "endpoint": self.api_fill_posters, "methods": ["POST"],
+             "auth": "bear",
              "summary": "补全全部任务封面",
              "description": "把当前全部任务的标题入队，由后台线程限速查询 TMDB 海报"},
-            {"path": "/fe_fix", "endpoint": self.api_fe_fix, "methods": ["POST"],
-             "summary": "恢复下载管理筛选栏",
-             "description": "MP 升级后前端补丁会丢，调用即重新打补丁并刷新缓存版本号"},
-            {"path": "/fe_status", "endpoint": self.api_fe_status, "methods": ["GET"],
-             "summary": "筛选栏补丁状态"},
+            {"path": "/site", "endpoint": self.api_site, "methods": ["GET"],
+             "auth": "bear",
+             "summary": "PT 站点数据",
+             "description": "自读 MP siteuserdata：全站汇总、各站累计/今日/做种/魔力、近 7 日上传下载趋势"},
         ]
+
+    # ---------- PT 站点数据（B：自读 MP 的 siteuserdata，不依赖 PT 数据统计插件） ----------
+    @staticmethod
+    async def _site_rows_by_day(days: List[str]) -> Dict[str, List[Dict[str, Any]]]:
+        """按天读取站点数据：同域名取当天最新一条，跳过 err_msg 非空的失败记录。"""
+        from app.db import async_session_scope
+        from app.db.models.siteuserdata import SiteUserData
+        from sqlalchemy import select
+
+        buckets: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        async with async_session_scope() as session:
+            result = await session.execute(
+                select(SiteUserData).where(SiteUserData.updated_day.in_(days))
+            )
+            for row in result.scalars().all():
+                if not row.domain or (row.err_msg or "").strip():
+                    continue
+                day = row.updated_day or ""
+                bucket = buckets.setdefault(day, {})
+                current = bucket.get(row.domain)
+                if current is None or (row.updated_time or "") >= (current.get("updated_time") or ""):
+                    bucket[row.domain] = {
+                        "domain": row.domain,
+                        "name": row.name or row.domain,
+                        "upload": int(row.upload or 0),
+                        "download": int(row.download or 0),
+                        "ratio": row.ratio,
+                        "bonus": row.bonus,
+                        "seeding": int(row.seeding or 0),
+                        "seeding_size": int(row.seeding_size or 0),
+                        "updated_time": row.updated_time or "",
+                    }
+        return {day: list(items.values()) for day, items in buckets.items()}
+
+    async def api_site(self, days: int = 7) -> dict:
+        """PT 站点数据：全站汇总 + 各站明细 + 近 N 日上传/下载趋势（N=7/14/30）。
+
+        - 今日增量 = 最近两个有数据的日期之间累计值之差（负值归零，兼容站点重算）
+        - 重名站点：名称相同且上传/下载/今日增量完全一致时只保留靠前的一条
+        """
+        from datetime import date, datetime, timedelta
+
+        today = date.today()
+        try:
+            span = int(days)
+        except (TypeError, ValueError):
+            span = 7
+        span = min(max(span, 7), 30)          # 只允许 7~30 天，默认 7
+        fetch_days = [(today - timedelta(days=i)).isoformat() for i in range(span, -1, -1)]
+        try:
+            by_day = await DownloadMonitor._site_rows_by_day(fetch_days)
+        except Exception as exc:  # noqa: BLE001
+            logger.error(f"DownloadMonitor 读取站点数据失败: {exc}")
+            return {"success": False, "message": f"读取站点数据失败：{exc}"}
+
+        have = [d for d in fetch_days if by_day.get(d)]
+        cur_day = max(have) if have else today.isoformat()
+        prev_day = sorted([d for d in have if d < cur_day])[-1] if len(have) > 1 else ""
+        current_rows = by_day.get(cur_day) or []
+        prev_map = {r["domain"]: r for r in (by_day.get(prev_day) or [])}
+
+        sites: List[Dict[str, Any]] = []
+        for row in sorted(current_rows, key=lambda x: x["domain"]):
+            prev = prev_map.get(row["domain"]) or {}
+            sites.append({
+                "domain": row["domain"],
+                "name": row["name"],
+                "up": row["upload"],
+                "down": row["download"],
+                "today_up": max(row["upload"] - int(prev.get("upload") or 0), 0) if prev else 0,
+                "today_down": max(row["download"] - int(prev.get("download") or 0), 0) if prev else 0,
+                "ratio": row["ratio"],
+                "bonus": row["bonus"],
+                "seeding": row["seeding"],
+                "seeding_size": row["seeding_size"],
+                "est_hourly": None,
+                "seed_points": None,
+            })
+
+        # 重名且数据完全相同 → 只留靠前的
+        seen: Dict[str, tuple] = {}
+        deduped: List[Dict[str, Any]] = []
+        for item in sites:
+            signature = (item["up"], item["down"], item["today_up"], item["today_down"])
+            if seen.get(item["name"]) == signature:
+                continue
+            seen[item["name"]] = signature
+            deduped.append(item)
+
+        total_up = sum(x["up"] for x in deduped)
+        total_down = sum(x["down"] for x in deduped)
+        summary = {
+            "up": total_up,
+            "down": total_down,
+            "today_up": sum(x["today_up"] for x in deduped),
+            "today_down": sum(x["today_down"] for x in deduped),
+            "seeding": sum(x["seeding"] for x in deduped),
+            "seeding_size": sum(x["seeding_size"] for x in deduped),
+            "sites": len(deduped),
+            "ratio": round(total_up / total_down, 3) if total_down else None,
+        }
+
+        # 近 N 日：逐日全站累计求和后做差
+        week_days = [(today - timedelta(days=i)).isoformat() for i in range(span, -1, -1)]
+        daily = []
+        for day in week_days:
+            rows = by_day.get(day) or []
+            daily.append((day, sum(r["upload"] for r in rows), sum(r["download"] for r in rows)))
+        labels: List[str] = []
+        up_series: List[float] = []
+        down_series: List[float] = []
+        for index in range(1, len(daily)):
+            day, up_sum, down_sum = daily[index]
+            prev_up, prev_down = daily[index - 1][1], daily[index - 1][2]
+            labels.append(day[5:].replace("-", "/"))
+            up_series.append(round(max(up_sum - prev_up, 0) / 1073741824, 2))
+            down_series.append(round(max(down_sum - prev_down, 0) / 1073741824, 2))
+
+        # 各站点逐日增量（折线图按站点画多条线，颜色与站点圆点一致）
+        per_site: Dict[str, Dict[str, tuple]] = {}
+        for day in week_days:
+            for row in by_day.get(day) or []:
+                per_site.setdefault(row["name"], {})[day] = (row["upload"], row["download"])
+        series: List[Dict[str, Any]] = []
+        for site_name, day_map in per_site.items():
+            up_values: List[float] = []
+            down_values: List[float] = []
+            for index in range(1, len(week_days)):
+                day, prev_day_ = week_days[index], week_days[index - 1]
+                current = day_map.get(day)
+                if not current:
+                    up_values.append(0.0)
+                    down_values.append(0.0)
+                    continue
+                previous = day_map.get(prev_day_) or current
+                up_values.append(round(max(current[0] - previous[0], 0) / 1073741824, 2))
+                down_values.append(round(max(current[1] - previous[1], 0) / 1073741824, 2))
+            if any(up_values) or any(down_values):
+                series.append({"name": site_name, "up": up_values, "down": down_values})
+        series.sort(key=lambda x: sum(x["up"]) + sum(x["down"]), reverse=True)
+
+        deduped.sort(key=lambda x: (x["today_up"] + x["today_down"], x["up"]), reverse=True)
+        return {
+            "success": True,
+            "updated": datetime.now().strftime("%H:%M:%S"),
+            "day": cur_day,
+            "prev_day": prev_day,
+            "summary": summary,
+            "sites": deduped,
+            "range": span,
+            "week": {"days": labels, "up": up_series, "down": down_series, "sites": series},
+        }
 
     def api_posters(self) -> dict:
         """封面缓存统计。"""
@@ -1281,13 +1085,6 @@ class DownloadMonitor(_PluginBase):
         return {"success": True, "queued": added, "pending": len(DownloadMonitor._poster_pending),
                 "message": f"已入队 {added} 个待查标题，后台会限速补全"}
 
-    def api_rescan(self) -> dict:
-        """清空 hash→下载器 归属缓存与任务缓存。"""
-        DownloadMonitor._hash_owner = {}
-        DownloadMonitor._hash_owner_ts = 0.0
-        DownloadMonitor._cache = None
-        DownloadMonitor._cache_ts = 0.0
-        return {"success": True, "message": "缓存已清空，下次查询会自动重建"}
 
     def get_dashboard_meta(self) -> Optional[List[Dict[str, str]]]:
         """注册首页仪表板条目。"""
@@ -1302,7 +1099,8 @@ class DownloadMonitor(_PluginBase):
         if not self._enabled:
             return None
         cols = {"cols": 12, "md": 6}
-        attrs = {"refresh": max(int(self._interval), 15), "title": "下载任务监控"}
+        # rows：仪表盘网格初始行高（MP 每行 16px）。内容较高，给足高度避免与下方插件重叠
+        attrs = {"refresh": max(int(self._interval), 15), "title": "下载任务监控", "rows": 126}
         rows = self._cached_rows()
         if not rows:
             return cols, attrs, [
