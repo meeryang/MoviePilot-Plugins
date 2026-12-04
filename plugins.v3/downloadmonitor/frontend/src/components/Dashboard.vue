@@ -126,14 +126,7 @@
               <i :style="{ background: c.color }" /><span class="dm-pt__lbl">{{ c.head }}<em v-if="c.tail" class="dm-pt__fade">{{ c.tail }}</em></span>
             </button>
           </div>
-          <div class="dm-pt__seg">
-            <button v-for="n in [3, 5, 10]" :key="'n' + n" type="button"
-                    class="dm-pt__segbtn" :class="{ 'is-on': topN === n }" @click="setTopN(n)">TOP{{ n }}</button>
-            <span class="dm-pt__segdiv" />
-            <button v-for="d in [7, 15, 30]" :key="'r' + d" type="button"
-                    class="dm-pt__segbtn" :class="{ 'is-on': rangeDays === d }" @click="setRange(d)">{{ d }}天</button>
-          </div>
-        </div>
+                  </div>
 
         <!-- ② 三层圆环（外环=上传 / 中环=下载 / 内圈=数值）+ TOP6 站点 -->
         <div v-if="showTraffic" class="dm-pt__block">
@@ -315,6 +308,15 @@
       </div>
 
       </div><!-- /dm-panel -->
+
+      <!-- TOP3/5/10 与 7/15/30 天：固定在面板底部，不随内容滚动 -->
+      <div v-if="showTraffic" class="dm-pt__seg dm-pt__seg--fixed">
+        <button v-for="n in [3, 5, 10]" :key="'fn' + n" type="button"
+                class="dm-pt__segbtn" :class="{ 'is-on': topN === n }" @click="setTopN(n)">TOP{{ n }}</button>
+        <span class="dm-pt__segdiv" />
+        <button v-for="d in [7, 15, 30]" :key="'fr' + d" type="button"
+                class="dm-pt__segbtn" :class="{ 'is-on': rangeDays === d }" @click="setRange(d)">{{ d }}天</button>
+      </div>
     </div>
   </div>
 </template>
@@ -1287,6 +1289,13 @@ onUnmounted(() => {
 }
 /* 站点标签与 TOP/天数标签之间加分割线 */
 .dm-pt__seg { display: flex; align-items: center; justify-content: center; gap: 4px; inline-size: 100%; border-block-start: 1px solid rgba(var(--v-theme-on-surface), .14); padding-block-start: 6px; }
+/* 固定在面板底部：不随滚动条滚动 */
+.dm-pt__seg--fixed {
+  flex: 0 0 auto;
+  margin-block-start: 6px;
+  padding-block-end: 2px;
+  background: rgb(var(--v-theme-surface));
+}
 .dm-pt__segbtn {
   inline-size: 46px; padding: 1px 0; border-radius: 6px; cursor: pointer;
   text-align: center; white-space: nowrap;
