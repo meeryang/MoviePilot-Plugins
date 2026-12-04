@@ -168,14 +168,14 @@
               </div>
               <div class="dm-pt__plot">
                 <div class="dm-pt__canvas">
-                  <svg class="dm-pt__svg" viewBox="0 0 220 68" preserveAspectRatio="none">
+                  <svg class="dm-pt__svg dm-pt__svg--tall" viewBox="0 0 214 216" preserveAspectRatio="none">
                     <line v-for="(a, i) in week.upAxis" :key="'gy' + i" x1="0" :y1="a.y" x2="214" :y2="a.y" class="dm-pt__gridline" />
                     <line v-for="(t, i) in week.ticks" :key="'gx' + i" :x1="t.x" y1="0" :x2="t.x" y2="68" class="dm-pt__gridline" />
                     <path v-for="s in week.upLines" :key="'u' + s.name" :d="s.path" class="dm-pt__path"
                           :style="{ stroke: s.color, opacity: s.dim ? 0.15 : 1 }" />
                   </svg>
                 </div>
-                <div class="dm-pt__xaxis"><span class="dm-pt__unit">GB/日期</span><span v-for="(t, i) in week.ticks" :key="'ud' + i">{{ t.label }}</span></div>
+                <div class="dm-pt__xaxis"><span class="dm-pt__unit">GB/日期</span><span v-for="(t, i) in week.ticks" :key="'ud' + i" class="dm-pt__xtick is-tilt">{{ t.label }}</span></div>
               </div>
             </div>
           </div>
@@ -194,14 +194,14 @@
               </div>
               <div class="dm-pt__plot">
                 <div class="dm-pt__canvas">
-                  <svg class="dm-pt__svg" viewBox="0 0 220 68" preserveAspectRatio="none">
+                  <svg class="dm-pt__svg dm-pt__svg--tall" viewBox="0 0 214 216" preserveAspectRatio="none">
                     <line v-for="(a, i) in week.downAxis" :key="'gy2' + i" x1="0" :y1="a.y" x2="214" :y2="a.y" class="dm-pt__gridline" />
                     <line v-for="(t, i) in week.ticks" :key="'gx2' + i" :x1="t.x" y1="0" :x2="t.x" y2="68" class="dm-pt__gridline" />
                     <path v-for="s in week.downLines" :key="'d' + s.name" :d="s.path" class="dm-pt__path"
                           :style="{ stroke: s.color, opacity: s.dim ? 0.15 : 1 }" />
                   </svg>
                 </div>
-                <div class="dm-pt__xaxis"><span class="dm-pt__unit">GB/日期</span><span v-for="(t, i) in week.ticks" :key="'dd' + i">{{ t.label }}</span></div>
+                <div class="dm-pt__xaxis"><span class="dm-pt__unit">GB/日期</span><span v-for="(t, i) in week.ticks" :key="'dd' + i" class="dm-pt__xtick is-tilt">{{ t.label }}</span></div>
               </div>
             </div>
           </div>
@@ -862,15 +862,15 @@ const siteChips = computed(() => {
 const CHART_H = 216
 const CHART_W = 214
 const CHART_PAD = 4
-const AXIS_MIN_TICKS = 5
+const AXIS_MIN_TICKS = 6
 const CHART_PAD_LEFT = 48
 
 function axisScale(max) {
   const m = Math.max(0, Number(max || 0))
   const steps = [1, 2, 5, 10, 25, 50, 100, 200, 500, 1000]
   let step = steps[steps.length - 1]
-  for (const st of steps) { if (Math.ceil(m / st) <= 5) { step = st; break } }
-  const n = Math.max(1, Math.ceil(m / step))
+  for (const st of steps) { if (Math.ceil(m / st) <= AXIS_MIN_TICKS) { step = st; break } }
+  const n = Math.min(Math.max(1, Math.ceil(m / step)), AXIS_MIN_TICKS - 1)
   return { top: step * n, list: Array.from({ length: n }, (_, i) => (i + 1) * step) }
 }
 
@@ -896,7 +896,7 @@ const top6 = computed(() => {
 function buildWeek(src) {
   const days = src.days || []
   const perSite = src.sites || []
-  const W = 214, H = 68, pad = 4          // 右侧 34 单位留给站点名标签（4 字符 + 圆点）
+  const W = CHART_W, H = CHART_H, pad = CHART_PAD   // 与其它坐标类图表统一高度
   const peak = (field) => Math.max(0, ...perSite.flatMap(s => (s[field] || []).map(Number)))
   const maxUp = peak('up')
   const maxDown = peak('down')
@@ -967,12 +967,8 @@ function buildWeek(src) {
   //   7 天 → 7 个（每天）、15 天 → 8 个（每 2 天）、30 天 → 6 个（每 6 天，近似）
   // 位置由 CSS grid 等分格决定，标签严格等距；这里再把「日期值间隔」也拉匀
   const total = days.length
-  const pickTickCount = (n) => {
-    if (n <= 8) return n
-    for (const c of [6, 7, 8, 5]) if ((n - 1) % (c - 1) === 0) return c
-    return 6
-  }
-  const tickCount = pickTickCount(total)
+  // 横轴固定 AXIS_MIN_TICKS(6) 档，与纵轴一致（六个维度数值）
+  const tickCount = Math.max(2, Math.min(AXIS_MIN_TICKS, total))
   const tickIndexes = tickCount > 1
     ? Array.from({ length: tickCount }, (_, i) => Math.round((i * (total - 1)) / (tickCount - 1)))
     : (total ? [0] : [])
@@ -1186,7 +1182,10 @@ onUnmounted(() => {
 .dm-dash__dlname.bad { color: #ef4444; }
 
 .dm-dash__list { margin-top: var(--dm-gap); padding-top: 10px; border-top: 1px solid var(--dm-line); }
-.dm-dash__sub { display: flex; align-items: center; block-size: var(--dm-sub-h, 24px); margin: 0; font-size: .78rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), .75); }
+.dm-dash__sub { display: flex; align-items: center; block-size: var(--dm-sub-h, 24px); margin: 0; font-size: .78rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), .75);
+  /* 标题下方分割线（与流量分布页标题风格一致）*/
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
+  padding-block-end: 4px; margin-block-end: 6px; }
 .dm-dash__row { display: flex; align-items: center; gap: 8px; block-size: var(--dm-row-h, 22px); padding: 0; font-size: .74rem; }
 .dm-dash__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-dash__pct { flex: 0 0 auto; width: 56px; text-align: right; font-variant-numeric: tabular-nums; color: rgba(var(--v-theme-on-surface), .7); }
@@ -1365,9 +1364,8 @@ onUnmounted(() => {
 .dm-pt__ylab > span {
   position: absolute; inset-inline: 0; text-align: right; white-space: nowrap;
 }
+/* 纵轴数值严格与对应刻度线垂直居中 */
 .dm-pt__ylab span { transform: translateY(-50%); }
-.dm-pt__ylab span:first-child { transform: translateY(0); }
-.dm-pt__ylab span:last-child { transform: translateY(-100%); }
 .dm-pt__ylab em { font-style: normal; font-size: .5rem; color: rgba(var(--v-theme-on-surface), .4); }
 .dm-pt__plot { flex: 1 1 auto; min-inline-size: 0; display: flex; flex-direction: column; }
 .dm-pt__canvas { position: relative; inline-size: 100%; }
