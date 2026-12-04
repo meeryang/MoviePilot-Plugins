@@ -130,16 +130,18 @@
     </div>
 
     <!-- ② 流量分布：复用 Dashboard 的图表区块 -->
-    <Dashboard v-if="tab === 'traffic'" mode="traffic" />
+    <SitePanel v-if="tab === 'traffic'" mode="traffic" />
 
     <!-- ③ 站点数据：复用 Dashboard 的明细表区块 -->
-    <Dashboard v-if="tab === 'sites'" mode="sites" />
+    <SitePanel v-if="tab === 'sites'" mode="sites" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import Dashboard from './Dashboard.vue'
+// 注意：不要 import 另一个 expose 组件（Dashboard.vue）。联邦构建下 Page chunk 静态 import
+// 另一个 expose chunk 会在宿主加载时失败，故用同内容的普通组件 SitePanel.vue。
+import SitePanel from './SitePanel.vue'
 
 // 顶部板块：download=下载监控 / traffic=流量分布 / sites=站点数据
 const tab = ref<'download' | 'traffic' | 'sites'>('download')

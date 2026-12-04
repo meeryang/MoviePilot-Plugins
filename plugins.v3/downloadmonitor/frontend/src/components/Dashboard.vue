@@ -1,6 +1,13 @@
 <template>
   <div class="dm-dash">
     <div class="dm-dash__surface">
+      <!-- 板块切换：下载监控 / 流量分布 / 站点数据（仅整页模式显示，内容居中） -->
+      <div v-if="showTabs" class="dm-tabs">
+        <button class="dm-tab" :class="{ on: innerTab === 'download' }" @click="innerTab = 'download'">下载监控</button>
+        <button class="dm-tab" :class="{ on: innerTab === 'traffic' }" @click="innerTab = 'traffic'">流量分布</button>
+        <button class="dm-tab" :class="{ on: innerTab === 'sites' }" @click="innerTab = 'sites'">站点数据</button>
+      </div>
+
       <!-- 头部：标题 + 右侧网速（原刷新按钮位置，靠右；与标题同一水平中线） -->
       <div v-if="showDown" class="dm-dash__head">
         <div class="dm-dash__head-copy">
@@ -198,6 +205,52 @@
           </div>
         </div>
 
+        <!-- ④ 做种分布：按做种人数分桶的柱状图 -->
+        <div v-if="showTraffic" class="dm-pt__pair dm-pt__pair--single">
+          <div class="dm-pt__box">
+            <div class="dm-pt__cap">做种分布 · 按做种人数（共 {{ seedTotal }} 个种子）</div>
+            <div v-if="seedTotal" class="dm-seed">
+              <div v-for="b in seedDist" :key="'sd-' + b.label" class="dm-seed__col">
+                <div class="dm-seed__stack">
+                  <span class="dm-seed__val">{{ b.count }}</span>
+                  <div class="dm-seed__bar" :style="{ height: b.h + '%' }" />
+                </div>
+                <div class="dm-seed__lab">{{ b.label }}</div>
+                <div class="dm-seed__size">{{ b.size }}G</div>
+              </div>
+            </div>
+            <div v-else class="dm-pt__empty">暂无做种分布数据</div>
+          </div>
+        </div>
+
+        <!-- ⑤ 历史流量：每日累计上传/下载曲线 -->
+        <div v-if="showTraffic" class="dm-pt__pair dm-pt__pair--single">
+          <div class="dm-pt__box">
+            <div class="dm-pt__cap">历史流量 · 每日累计（上传 / 下载）</div>
+            <div v-if="historyChart.hasData" class="dm-pt__chart">
+              <div class="dm-pt__ylab">
+                <span v-for="(a, i) in historyChart.axis" :key="'hy' + i" :style="{ top: a.pct + '%' }">{{ a.v }}</span>
+              </div>
+              <div class="dm-pt__plot">
+                <div class="dm-pt__canvas">
+                  <svg class="dm-pt__svg" viewBox="0 0 220 68" preserveAspectRatio="none">
+                    <line v-for="(a, i) in historyChart.axis" :key="'hg' + i" x1="0" :y1="a.y" x2="214" :y2="a.y" class="dm-pt__gridline" />
+                    <path :d="historyChart.downPath" class="dm-pt__path" style="stroke:#f59e0b" />
+                    <path :d="historyChart.upPath" class="dm-pt__path" style="stroke:#3b82f6" />
+                  </svg>
+                </div>
+                <div class="dm-pt__xaxis">
+                  <span class="dm-pt__xwrap">
+                    <span v-for="(t, i) in historyChart.ticks" :key="'hx' + i" class="dm-pt__xtick">{{ t.label }}</span>
+                  </span>
+                  <span class="dm-pt__legend"><i style="background:#3b82f6" />上传<i style="background:#f59e0b" />下载</span>
+                </div>
+              </div>
+            </div>
+            <div v-else class="dm-pt__empty">暂无历史流量数据</div>
+          </div>
+        </div>
+
         <div class="dm-pt__filters">
           <div class="dm-pt__chips">
             <button v-for="c in siteChips" :key="'c' + c.name" type="button"
@@ -262,10 +315,25 @@ const props = defineProps({
   mode: { type: String, default: 'full' },
 })
 
-// 分区显示开关：供 Page.vue 的 tab 复用同一组件、只显示对应内容
-const showDown = computed(() => props.mode !== 'traffic' && props.mode !== 'sites')
-const showTraffic = computed(() => props.mode !== 'download' && props.mode !== 'sites')
-const showSites = computed(() => props.mode !== 'download' && props.mode !== 'traffic')
+// 内部板块 tab：mode='full'（首页仪表盘 / 独立仪表盘）时由 tab 切换；
+// mode 为 traffic/sites/download 时（Page.vue 复用）直接锁定对应板块、不显示 tab。
+const innerTab = ref('download')
+const showTabs = computed(() => props.mode === 'full')
+const showDown = computed(() => {
+  if (props.mode === 'traffic' || props.mode === 'sites') return false
+  if (props.mode === 'download') return true
+  return innerTab.value === 'download'
+})
+const showTraffic = computed(() => {
+  if (props.mode === 'traffic') return true
+  if (props.mode === 'sites' || props.mode === 'download') return false
+  return innerTab.value === 'traffic'
+})
+const showSites = computed(() => {
+  if (props.mode === 'sites') return true
+  if (props.mode === 'traffic' || props.mode === 'download') return false
+  return innerTab.value === 'sites'
+})
 
 const API = '/api/v1/plugin/'
 const TOP_N = 10
@@ -529,7 +597,53 @@ function setRange(n) {
 function toggleFocus(name) { focusSite.value = focusSite.value === name ? '' : name }
 
 const week = computed(() => buildWeek(weekRaw.value || {}))
+
+/* 做种分布：按「该种子做种人数」分桶的柱状图数据 */
+const seedDist = computed(() => {
+  const rows = (seedRaw.value || []).map(r => ({
+    label: String(r?.label ?? ''),
+    count: Number(r?.count) || 0,
+    size: Number(r?.size) || 0,
+  }))
+  const max = Math.max(...rows.map(r => r.count), 1)
+  return rows.map(r => ({ ...r, h: Math.max(Math.round((r.count / max) * 100), r.count ? 4 : 0) }))
+})
+const seedTotal = computed(() => seedDist.value.reduce((s, r) => s + r.count, 0))
+
+/* 历史流量：每日「累计」上传/下载曲线（GB），补足 week 的每日增量视图 */
+const historyChart = computed(() => {
+  const h = historyRaw.value || {}
+  const days = h.days || []
+  const up = (h.up || []).map(v => Number(v) || 0)
+  const down = (h.down || []).map(v => Number(v) || 0)
+  const n = days.length
+  const W = 214, H = 68
+  if (!n) return { days: [], upPath: '', downPath: '', axis: [], ticks: [], hasData: false }
+  const maxV = Math.max(...up, ...down, 1)
+  const xAt = i => (n <= 1 ? W / 2 : (i / (n - 1)) * W)
+  const yAt = v => H - (v / maxV) * H
+  const toPath = arr => arr.map((v, i) => `${i ? 'L' : 'M'}${xAt(i).toFixed(1)} ${yAt(v).toFixed(1)}`).join(' ')
+  // 刻度数与 week 保持一致的自适应逻辑，避免 30 天密集堆字
+  const tickCount = n >= 25 ? 6 : n >= 12 ? 8 : n
+  const step = Math.max(Math.round((n - 1) / Math.max(tickCount - 1, 1)), 1)
+  const ticks = []
+  for (let i = 0; i < n; i += step) ticks.push({ label: days[i], x: xAt(i).toFixed(1) })
+  if (ticks.length && ticks[ticks.length - 1].label !== days[n - 1]) {
+    ticks.push({ label: days[n - 1], x: xAt(n - 1).toFixed(1) })
+  }
+  return {
+    days,
+    upPath: toPath(up),
+    downPath: toPath(down),
+    axis: [1, 0.5, 0].map(k => ({ v: fmtSize(Math.round(maxV * k)), pct: (1 - k) * 100, y: (k * H).toFixed(1) })),
+    ticks,
+    hasData: up.some(v => v > 0) || down.some(v => v > 0),
+  }
+})
 const ptdMap = ref({})          // PT 数据统计插件增强（预估时魔 / 做种积分），未装则为空
+const seedRaw = ref([])         // 做种分布：按做种人数分桶
+const historyRaw = ref({ days: [], up: [], down: [] })   // 历史流量：每日累计
+const SEED_CACHE_KEY = 'dm_dash_seed_v1'
 let siteTimer = null
 
 function savePtCache() {
@@ -776,6 +890,8 @@ async function loadSite() {
     siteSummary.value = data.summary || {}
     siteRows.value = (data.sites || []).map(r => ({ ...r, ...((ptdMap.value || {})[r.name] || {}) }))
     weekRaw.value = data.week || { days: [], sites: [] }
+    seedRaw.value = data.seed_dist || []
+    historyRaw.value = data.history || { days: [], up: [], down: [] }
     siteUpdated.value = data.updated || ''
     siteErr.value = ''
     siteLoaded.value = true
@@ -1198,4 +1314,41 @@ onUnmounted(() => {
   .dm-pt__ylab { inline-size: 16px; margin-inline-start: -7px; margin-inline-end: 7px; }
   .dm-pt__xaxis { font-size: .52rem; }
 }
+
+/* ===== 板块 tab（整页模式）===== */
+.dm-tabs { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 2px 0 14px; }
+.dm-tab {
+  min-width: 104px; height: 30px; padding: 0 16px; font: inherit; font-size: 13px;
+  border-radius: 8px; border: 1px solid rgba(148, 163, 184, .35);
+  background: transparent; color: inherit; cursor: pointer; opacity: .72;
+  transition: background .18s, opacity .18s, border-color .18s;
+}
+.dm-tab:hover { opacity: 1; border-color: rgba(59, 130, 246, .55); }
+.dm-tab.on { opacity: 1; background: #3b82f6; border-color: #3b82f6; color: #fff; font-weight: 600; }
+
+/* ===== 单图占满整行 ===== */
+.dm-pt__pair--single { grid-template-columns: 1fr; }
+
+/* ===== 做种分布柱状图 ===== */
+.dm-seed {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 6px; height: 132px; padding: 6px 2px 0;
+}
+.dm-seed__col { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.dm-seed__stack {
+  position: relative; width: 100%; height: 100%;
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+}
+.dm-seed__val { font-size: 10px; opacity: .75; margin-bottom: 2px; }
+.dm-seed__bar {
+  width: 70%; max-width: 34px; border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(180deg, #60a5fa, #3b82f6);
+  transition: height .3s ease;
+}
+.dm-seed__lab { margin-top: 5px; font-size: 10px; opacity: .8; white-space: nowrap; }
+.dm-seed__size { font-size: 9px; opacity: .5; white-space: nowrap; }
+
+/* ===== 图例 ===== */
+.dm-pt__legend { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; font-size: 10px; opacity: .7; }
+.dm-pt__legend i { width: 8px; height: 3px; border-radius: 2px; display: inline-block; margin-left: 6px; }
 </style>

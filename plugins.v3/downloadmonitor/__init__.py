@@ -74,7 +74,7 @@ class DownloadMonitor(_PluginBase):
     plugin_desc = "独立页面查看并操作 qB / Transmission 全部下载任务，支持标签筛选、状态统计与封面补全"
     plugin_icon = ""
     plugin_color = "#1976D2"
-    plugin_version = "5.7.8"
+    plugin_version = "5.8.0"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang/MoviePilot-Plugins"
     plugin_config_prefix = "downloadmonitor_"
@@ -940,6 +940,7 @@ class DownloadMonitor(_PluginBase):
                         "bonus": row.bonus,
                         "seeding": int(row.seeding or 0),
                         "seeding_size": int(row.seeding_size or 0),
+                        "seeding_info": list(row.seeding_info or []),
                         "updated_time": row.updated_time or "",
                     }
         return {day: list(items.values()) for day, items in buckets.items()}
@@ -985,6 +986,7 @@ class DownloadMonitor(_PluginBase):
                 "bonus": row["bonus"],
                 "seeding": row["seeding"],
                 "seeding_size": row["seeding_size"],
+                "seeding_info": row.get("seeding_info") or [],
                 "est_hourly": None,
                 "seed_points": None,
             })
@@ -1059,6 +1061,37 @@ class DownloadMonitor(_PluginBase):
                 series.append({"name": site_name, "up": up_values, "down": down_values})
         series.sort(key=lambda x: sum(x["up"]) + sum(x["down"]), reverse=True)
 
+        # 做种分布：按「该种子的做种人数」分桶，统计种子条数与总体积（GB）
+        # seeding_info 每项为 (做种人数, 种子大小)，取自 MP 的 siteuserdata
+        seed_buckets = [("1", 1, 1), ("2", 2, 2), ("3-5", 3, 5), ("6-10", 6, 10),
+                        ("11-20", 11, 20), ("21-50", 21, 50), ("50+", 51, 10 ** 9)]
+        seed_dist: List[Dict[str, Any]] = []
+        for label, low, high in seed_buckets:
+            count = 0
+            size_total = 0
+            for site in deduped:
+                for pair in site.get("seeding_info") or []:
+                    try:
+                        seeders, torrent_size = int(pair[0]), int(pair[1])
+                    except (TypeError, ValueError, IndexError):
+                        continue
+                    if low <= seeders <= high:
+                        count += 1
+                        size_total += max(torrent_size, 0)
+            seed_dist.append({
+                "label": label,
+                "count": count,
+                "size": round(size_total / 1073741824, 2),
+            })
+
+        # 历史流量：每天全站累计上传/下载（GB），与上面的「每日增量」互补
+        history_up: List[float] = []
+        history_down: List[float] = []
+        for day in week_days:
+            day_rows = by_day.get(day) or []
+            history_up.append(round(sum(int(r["upload"]) for r in day_rows) / 1073741824, 2))
+            history_down.append(round(sum(int(r["download"]) for r in day_rows) / 1073741824, 2))
+
         deduped.sort(key=lambda x: (x["today_up"] + x["today_down"], x["up"]), reverse=True)
         return {
             "success": True,
@@ -1069,6 +1102,8 @@ class DownloadMonitor(_PluginBase):
             "sites": deduped,
             "range": span,
             "week": {"days": labels, "up": up_series, "down": down_series, "sites": series},
+            "seed_dist": seed_dist,
+            "history": {"days": labels, "up": history_up, "down": history_down},
         }
 
     def api_posters(self) -> dict:
