@@ -39,6 +39,7 @@ v2 用户请勿使用。
 
 ### 各插件的前置条件
 
+* **HermesBridge**<br>虾虾桥接：把 MoviePilot 的通知推送给虾虾（Hermes），按消息类型筛选，由虾虾判断后决定是否推微信
 - **DownloadMonitor**：至少配置一个下载器（qBittorrent / Transmission）；站点数据来自 MoviePilot 自身的站点用户数据刷新，需要先在 MP 里绑定 PT 站点并开启用户数据同步
 - **YtsIndexer**：需要能访问 `yts.gg`（官方 API 只在裸域名可用，`yts.torrentsbay.org` 被 Cloudflare 全站拦截）
 - **ProwlarrSitesIndexer**：需要本地已有 Prowlarr，并在插件里填地址与 API Key
