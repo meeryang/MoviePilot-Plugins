@@ -212,7 +212,7 @@
         <!-- ④ 做种分布：散点图（横轴做种人数 / 纵轴单种体积 GB，按站点分色）-->
         <div v-if="showTraffic" class="dm-pt__pair dm-pt__pair--single">
           <div class="dm-pt__box">
-            <div class="dm-pt__cap">做种分布 · 横轴做种人数 / 纵轴单种体积 GB（共 {{ seedScatter.total }} 个种子）</div>
+            <div class="dm-pt__cap">做种分布 | {{ seedScatter.total }} 个种子</div>
             <div v-if="seedScatter.hasData" class="dm-pt__chart">
               <div class="dm-pt__tags">
                 <span v-for="l in seedScatter.labels" :key="'ss' + l.name" class="dm-pt__tag"
@@ -236,6 +236,7 @@
                   </svg>
                 </div>
                 <div class="dm-pt__xaxis">
+                  <span class="dm-pt__unit">GB/人数</span>
                   <span v-for="t in seedScatter.xTicks" :key="'sx' + t.v" class="dm-pt__xtick is-tilt"
                         :style="{ insetInlineStart: t.pct + '%' }">{{ t.v }}</span>
                 </div>
@@ -248,7 +249,7 @@
         <!-- ⑤ 历史流量：各站点累计曲线（实线上传 / 虚线下载，GB）-->
         <div v-if="showTraffic" class="dm-pt__pair dm-pt__pair--single">
           <div class="dm-pt__box">
-            <div class="dm-pt__cap">历史流量 · 各站点累计 GB（实线上传 / 虚线下载）</div>
+            <div class="dm-pt__cap">历史流量 | 实线上传 / 虚线下载</div>
             <div v-if="historyChart.hasData" class="dm-pt__chart">
               <div class="dm-pt__tags">
                 <span v-for="l in historyChart.labels" :key="'hs' + l.name" class="dm-pt__tag"
@@ -270,6 +271,7 @@
                   </svg>
                 </div>
                 <div class="dm-pt__xaxis">
+                  <span class="dm-pt__unit">GB/日期</span>
                   <span v-for="(t, i) in historyChart.xTicks" :key="'hx' + i" class="dm-pt__xtick is-tilt"
                         :style="{ insetInlineStart: t.pct + '%' }">{{ t.label }}</span>
                 </div>
@@ -330,24 +332,24 @@
         <details class="dm-pt__dd dm-pt__dd--pick">
           <summary>
             <span class="dm-pt__dd-key">TOP</span>
-            <span class="dm-pt__dd-val">TOP{{ topN }}</span>
+            <span class="dm-pt__dd-val">{{ topN >= 999 ? '全部' : 'TOP' + topN }}</span>
           </summary>
           <div class="dm-pt__dd-menu dm-pt__dd-menu--pick">
-            <button v-for="n in [3, 5, 10]" :key="'st' + n" type="button"
+            <button v-for="n in [3, 5, 10, 999]" :key="'st' + n" type="button"
                     class="dm-pt__dd-item" :class="{ 'is-on': topN === n }"
-                    @click="pickAndClose('top', n)">TOP{{ n }}</button>
+                    @click="pickAndClose('top', n)">{{ n >= 999 ? '全部' : 'TOP' + n }}</button>
           </div>
         </details>
 
         <details class="dm-pt__dd dm-pt__dd--pick">
           <summary>
             <span class="dm-pt__dd-key">日期</span>
-            <span class="dm-pt__dd-val">{{ rangeDays }} 天</span>
+            <span class="dm-pt__dd-val">{{ rangeDays >= 999 ? '全部' : rangeDays + ' 天' }}</span>
           </summary>
           <div class="dm-pt__dd-menu dm-pt__dd-menu--pick">
-            <button v-for="d in [7, 15, 30]" :key="'sd' + d" type="button"
+            <button v-for="d in [7, 15, 30, 999]" :key="'sd' + d" type="button"
                     class="dm-pt__dd-item" :class="{ 'is-on': rangeDays === d }"
-                    @click="pickAndClose('range', d)">{{ d }} 天</button>
+                    @click="pickAndClose('range', d)">{{ d >= 999 ? '全部' : d + ' 天' }}</button>
           </div>
         </details>
       </div>
@@ -635,7 +637,7 @@ function readFilter() {
 }
 const savedFilter = readFilter()
 const topN = ref(Number(savedFilter.topN) || 10)
-const rangeDays = ref([7, 15, 30].includes(Number(savedFilter.rangeDays)) ? Number(savedFilter.rangeDays) : 7)
+const rangeDays = ref([7, 15, 30, 999].includes(Number(savedFilter.rangeDays)) ? Number(savedFilter.rangeDays) : 30)
 const selectedSites = ref(Array.isArray(savedFilter.selectedSites) ? savedFilter.selectedSites : [])
 const focusSite = ref('')
 
@@ -681,6 +683,11 @@ function setRange(n) {
   rangeDays.value = n
   saveFilter()
   loadSite()
+}
+
+/* 查询天数：'全部' 用后端上限 30 天 */
+function daysParam() {
+  return Math.min(Number(rangeDays.value) || 7, 30)
 }
 function toggleFocus(name) { focusSite.value = focusSite.value === name ? '' : name }
 
@@ -1071,7 +1078,7 @@ async function loadSite() {
     const headers = {}
     const tok = getToken()
     if (tok) headers.Authorization = `Bearer ${tok}`
-    const res = await fetch(`${API}${props.pluginId || 'DownloadMonitor'}/site?days=${rangeDays.value}`,
+    const res = await fetch(`${API}${props.pluginId || 'DownloadMonitor'}/site?days=${daysParam()}`,
       { headers, credentials: 'same-origin' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data = await res.json()
@@ -1620,8 +1627,9 @@ onUnmounted(() => {
 }
 /* 图表左下角单位说明：右缘与折线图左边缘（绘图区角）对齐 */
 .dm-pt__unit {
-  position: absolute; inset-inline-end: 100%; inset-inline-start: auto; inset-block-start: 0;
-  margin-inline-end: 2px; white-space: nowrap;
+  /* 右缘与纵轴维度数值右缘对齐（ylab 数值 text-align:right，且右侧留了 10px 间距）*/
+  position: absolute; inset-inline-end: calc(100% + 10px); inset-inline-start: auto; inset-block-start: 0;
+  margin-inline-end: 0; white-space: nowrap; text-align: end;
   font-size: .5rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), .45); letter-spacing: .01em;
 }
 .dm-pt__xaxis > span { justify-self: center; white-space: nowrap; }
