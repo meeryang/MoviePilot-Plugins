@@ -281,34 +281,52 @@
           </div>
         </div>
 
-        <!-- ④ 站点数据明细：默认 5 行高度，可下拉展开更多（超出滚动） -->
-        <div v-if="showSites" class="dm-pt__table">
-          <div class="dm-pt__tbody">
-            <div class="dm-pt__trow dm-pt__trow--head">
-              <span>站点</span><span>累计上传</span><span>累计下载</span><span>今日上传</span><span>今日下载</span>
-              <span>分享率</span><span>魔力</span><span>预估时魔</span><span>做种积分</span><span>做种数</span><span>做种体积</span>
+        <!-- ④ 站点数据：弧角卡片，横向两列起（窄屏回落单列） -->
+        <div v-if="showSites" class="dm-pt__cards">
+          <div v-for="s in siteRows" :key="s.domain" class="dm-pt__card" :title="s.domain">
+            <!-- 站点名：加粗，圆点与图表配色同源 -->
+            <div class="dm-pt__card-head">
+              <i :style="{ background: dlColor(s.name) }" />
+              <b :style="{ color: dlColor(s.name) }">{{ s.name }}</b>
             </div>
-            <div v-for="s in siteRows" :key="s.domain" class="dm-pt__trow" :title="s.domain">
-              <span class="dm-pt__site" :title="s.name">
-                <i class="dm-dash__tag" :style="{ background: dlColor(s.name) }" /><span
-                  class="dm-pt__lbl dm-pt__lbl--site">{{ String(s.name || '').slice(0, 3) }}<em
-                    v-if="String(s.name || '').length > 4" class="dm-pt__fade">{{ String(s.name).slice(3, 4) }}</em></span>
-              </span>
-              <span>{{ fmtSize(s.up) }}</span>
-              <span>{{ fmtSize(s.down) }}</span>
-              <span class="g">{{ fmtSize(s.today_up) }}</span>
-              <span class="b">{{ fmtSize(s.today_down) }}</span>
-              <span>{{ s.ratio == null ? '—' : Number(s.ratio).toFixed(2) }}</span>
-              <span>{{ fmtNum(s.bonus) }}</span>
-              <span>{{ s.est_hourly == null ? '—' : fmtNum(s.est_hourly) }}</span>
-              <span>{{ s.seed_points == null ? '—' : fmtNum(s.seed_points) }}</span>
-              <span>{{ s.seeding }}</span>
-              <span>{{ fmtSize(s.seeding_size) }}</span>
+
+            <div class="dm-pt__card-sep" />
+
+            <!-- 传下载 2 列 × 3 行：标题绿/蓝，数值绿/蓝 -->
+            <div class="dm-pt__card-grid">
+              <div class="dm-pt__card-cell">
+                <span class="g">今日上传</span><b class="g">{{ valSize(s.today_up) }}</b>
+              </div>
+              <div class="dm-pt__card-cell">
+                <span class="b">今日下载</span><b class="b">{{ valSize(s.today_down) }}</b>
+              </div>
+              <div class="dm-pt__card-cell">
+                <span class="g">累计上传</span><b class="g">{{ valSize(s.up) }}</b>
+              </div>
+              <div class="dm-pt__card-cell">
+                <span class="b">累计下载</span><b class="b">{{ valSize(s.down) }}</b>
+              </div>
+              <div class="dm-pt__card-cell">
+                <span>做种数量</span><b>{{ valSeeding(s.seeding) }} 个</b>
+              </div>
+              <div class="dm-pt__card-cell">
+                <span>做种体积</span><b>{{ valSize(s.seeding_size) }}</b>
+              </div>
             </div>
-            <div v-if="!siteRows.length" class="dm-pt__empty">暂无站点数据</div>
+
+            <div class="dm-pt__card-sep" />
+
+            <!-- 四项积分数据：分享率按区间着色 -->
+            <div class="dm-pt__card-rows">
+              <div>分享率：<b :class="ratioTone(s.ratio)">{{ valNum(s.ratio, 2) }}</b></div>
+              <div>魔力值：<b>{{ valNum(s.bonus) }}</b></div>
+              <div>预计时魔：<b>{{ valNum(s.est_hourly) }}</b></div>
+              <div>做种积分：<b>{{ valNum(s.seed_points) }}</b></div>
+            </div>
           </div>
+          <div v-if="!siteRows.length" class="dm-pt__empty">暂无站点数据</div>
         </div>
-      </div>
+    </div>
 
       </div><!-- /dm-panel -->
 
@@ -836,6 +854,35 @@ function savePtCache() {
       seedScatter: seedRaw.value, history: historyRaw.value,
     }))
   } catch { /* 容量不足忽略 */ }
+}
+
+
+/* 站点卡片取值：无有效数值统一显示 '/' */
+function valSize(v) {
+  const n = Number(v)
+  if (!Number.isFinite(n) || n <= 0) return '/'
+  if (n >= 1099511627776) return (n / 1099511627776).toFixed(2) + ' TB'
+  if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'
+  if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'
+  return (n / 1024).toFixed(0) + ' KB'
+}
+function valNum(v, digits) {
+  const n = Number(v)
+  if (!Number.isFinite(n)) return '/'
+  return digits === undefined ? String(n) : n.toFixed(digits)
+}
+function valSeeding(v) {
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < 0) return '/'
+  return String(n)
+}
+/* 分享率着色：<1 橙黄 / >10 绿 / 其余白，均加粗 */
+function ratioTone(r) {
+  const n = Number(r)
+  if (!Number.isFinite(n)) return ''
+  if (n < 1) return 'is-warn'
+  if (n > 10) return 'is-good'
+  return 'is-plain'
 }
 
 function fmtSize(v) {
@@ -1638,6 +1685,44 @@ onUnmounted(() => {
 /* 横轴刻度恒为 7 个、全部显示、等分居中：7/15/30 日视图都是平均分布。
    注意：绝对定位的 .dm-pt__unit 也计入 nth-child 序号，所以这里绝不能再用隔项隐藏，
    否则被隐藏的会是第 1/3/5/7 个刻度，可见刻度变成 2/4/6/7（末尾两个挤在一起）。 */
+
+/* ===== 站点数据卡片：弧角矩形，横向不少于两列 ===== */
+.dm-pt__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(268px, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+@media (max-inline-size: 760px) {
+  .dm-pt__cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.dm-pt__card {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .14);
+  border-radius: 12px;
+  background: rgba(var(--v-theme-on-surface), .03);
+  min-inline-size: 0;
+}
+.dm-pt__card-head { display: flex; align-items: center; gap: 6px; font-size: .82rem; line-height: 1.2; min-inline-size: 0; }
+.dm-pt__card-head i { inline-size: 9px; block-size: 9px; border-radius: 50%; flex: 0 0 auto; }
+.dm-pt__card-head b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 分割线 */
+.dm-pt__card-sep { block-size: 1px; background: rgba(var(--v-theme-on-surface), .12); }
+/* 传下载 2 列 × 3 行 */
+.dm-pt__card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+.dm-pt__card-cell { display: flex; flex-direction: column; gap: 1px; min-inline-size: 0; }
+.dm-pt__card-cell > span { font-size: .62rem; color: rgba(var(--v-theme-on-surface), .55); white-space: nowrap; }
+.dm-pt__card-cell > b { font-size: .74rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 标题绿/蓝，数值绿/蓝 */
+.dm-pt__card-cell > span.g, .dm-pt__card-cell > b.g { color: #10b981; }
+.dm-pt__card-cell > span.b, .dm-pt__card-cell > b.b { color: #3b82f6; }
+/* 分享率 / 魔力 / 时魔 / 积分 */
+.dm-pt__card-rows { display: flex; flex-direction: column; gap: 3px; font-size: .7rem; color: rgba(var(--v-theme-on-surface), .72); }
+.dm-pt__card-rows b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.dm-pt__card-rows b.is-warn { color: #f59e0b; }   /* 分享率 < 1：橙黄 */
+.dm-pt__card-rows b.is-good { color: #10b981; }   /* 分享率 > 10：绿 */
+.dm-pt__card-rows b.is-plain { color: rgb(var(--v-theme-on-surface)); }  /* 其余：白 */
 
 /* 站点数据明细：固定 3 行高度 + 纵向滚动 */
 .dm-pt__table { border-top: 1px solid var(--dm-line); max-inline-size: 100%; overflow: clip; }
