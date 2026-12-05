@@ -149,14 +149,15 @@
     "name": "虾虾桥接",
     "description": "把 MoviePilot 的通知推送给虾虾（Hermes），支持按消息类型筛选，由虾虾判断后决定是否推微信",
     "labels": "通知,工具",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "icon": "",
     "author": "虾虾",
     "level": 1,
     "release": true,
     "history": {
       "v1.0.0": "初始版本：轮询 message 表，按类型推送给 Hermes",
-      "v1.0.1": "增加「未分类」类型、默认去重 120 分钟、默认只勾关键类型"
+      "v1.0.1": "增加「未分类」类型、默认去重 120 分钟、默认只勾关键类型",
+      "v1.0.2": "API Key 支持从容器内 /config/hermesbridge.key 读取，界面可留空"
     }
   }
 }

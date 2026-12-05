@@ -26,6 +26,10 @@ from app.schemas.types import EventType
 # MP 通知类型（message.mtype 的实际取值）
 ALL_TYPES = ["订阅", "资源下载", "整理入库", "插件", "站点", "手动处理", "未分类", "其它"]
 
+# 密钥文件：容器内 /config/hermesbridge.key（600）。
+# 配置框留空时自动从这里读取，因此无需在界面上填写 API Key。
+KEY_FILE = "/config/hermesbridge.key"
+
 # 新建插件时默认勾选的类型（站点签到/监控类太吵，默认关掉）
 DEFAULT_TYPES = ["订阅", "资源下载", "整理入库", "插件"]
 
@@ -37,7 +41,7 @@ class HermesBridge(_PluginBase):
     plugin_desc = "把 MoviePilot 的通知推送给虾虾，可按类型筛选，由虾虾判断后决定是否推微信"
     plugin_icon = "Hermes.png"
     plugin_color = "#7C4DFF"
-    plugin_version = "1.0.1"
+    plugin_version = "1.0.2"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang/MoviePilot-Plugins"
     plugin_config_prefix = "hermesbridge_"
@@ -68,13 +72,15 @@ class HermesBridge(_PluginBase):
         time.sleep(0.2)
         self._enabled = False
         self._push_types = list(DEFAULT_TYPES)
-        self._api_key = ""
+        self._api_key = self._read_key_file()
         data = self.get_data("state") or {}
 
         if config:
             self._enabled = bool(config.get("enabled"))
             self._hermes_url = (config.get("hermes_url") or "http://192.168.31.18:8642").strip().rstrip("/")
             self._api_key = (config.get("api_key") or "").strip()
+            if not self._api_key:
+                self._api_key = self._read_key_file()
             pt = config.get("push_types")
             if isinstance(pt, str):
                 pt = [x.strip() for x in pt.replace("，", ",").split(",") if x.strip()]
@@ -127,6 +133,16 @@ class HermesBridge(_PluginBase):
             "failed": self._failed,
             "last_error": self._last_error[:300],
         })
+
+    @staticmethod
+    def _read_key_file() -> str:
+        """从密钥文件读取 API Key（配置框留空时的兜底）。"""
+        try:
+            with open(KEY_FILE, "r", encoding="utf-8") as fp:
+                return fp.read().strip()
+        except Exception as err:  # noqa: BLE001
+            logger.warn(f"【虾虾桥接】读取密钥文件 {KEY_FILE} 失败：{err}")
+            return ""
 
     def _max_id(self) -> int:
         """当前 message 表最大 id。"""
@@ -295,8 +311,10 @@ class HermesBridge(_PluginBase):
                                 "props": {"cols": 12, "md": 4},
                                 "content": [{
                                     "component": "VTextField",
-                                    "props": {"model": "api_key", "label": "Hermes API Key",
-                                              "type": "password", "placeholder": "API_SERVER_KEY"},
+                                    "props": {"model": "api_key", "label": "Hermes API Key（可留空）",
+                                              "type": "password",
+                                              "hint": "留空则自动读取容器内 /config/hermesbridge.key",
+                                              "persistent-hint": True},
                                 }],
                             },
                         ],
