@@ -706,10 +706,11 @@ const seedScatter = computed(() => {
     dots: s.pts.map((p) => ({ x: xOf(p[0]).toFixed(1), y: yOf(p[1]).toFixed(1) })),
   }))
   // 左侧站点名：取该站点体积最大那个点的纵向位置
-  const labels = spreadLabels(rows.map((s) => {
-    const maxGb = s.pts.reduce((mx, p) => Math.max(mx, p[1]), 0)
-    return { name: s.name, color: s.color, pct: (yOf(maxGb) / CHART_H) * 100 }
-  }))
+  const labels = spreadLabels(
+    rows
+      .map((s) => ({ name: s.name, color: s.color, maxGb: s.pts.reduce((mx, p) => Math.max(mx, p[1]), 0) }))
+      .sort((a, b) => b.maxGb - a.maxGb)
+  )
   const yTicks = sc.list.map((v) => ({ v, y: yOf(v).toFixed(1), pct: (yOf(v) / CHART_H) * 100 })).reverse()
   const xTicks = Array.from({ length: AXIS_MIN_TICKS }, (_, i) => {
     const v = Math.round((xMax / (AXIS_MIN_TICKS - 1)) * i)
@@ -759,9 +760,7 @@ const historyChart = computed(() => {
   })
   const yTicks = sc.list.map((v) => ({ v, y: yOf(v).toFixed(1), pct: (yOf(v) / CHART_H) * 100 })).reverse()
   // 左侧站点名：取上传曲线末端位置（与实线终点对齐）
-  const labels = spreadLabels(rows.map((s) => ({
-    name: s.name, color: s.color, pct: (yOf(s.up[n - 1]) / CHART_H) * 100,
-  })))
+  const labels = spreadLabels(rows.map((s) => ({ name: s.name, color: s.color })))
   const step = Math.max(Math.round((n - 1) / (AXIS_MIN_TICKS - 1)), 1)
   const xTicks = []
   for (let i = 0; i < n; i += step) xTicks.push({ label: days[i], pct: ((xOf(i) / CHART_W) * 100).toFixed(2) })
@@ -917,20 +916,16 @@ const AXIS_MIN_TICKS = 6
 const CHART_PAD_LEFT = 48
 
 /* 站点标签纵向去重叠：按 pct 排序后保证最小间距，避免多站点挤在一起 */
-function spreadLabels(items, minGap = 6) {
-  const list = [...items].sort((a, b) => a.pct - b.pct)
-  let prev = -Infinity
-  for (const it of list) {
-    if (it.pct - prev < minGap) it.pct = prev + minGap
-    prev = it.pct
-  }
-  const over = list.length ? list[list.length - 1].pct - 100 : 0
-  if (over > 0) list.forEach((it) => { it.pct -= over })
-  return list.map((it) => ({
-    ...it,
-    pct: Math.min(100, Math.max(0, it.pct)),
-    head: String(it.name || '').slice(0, 3),
-    tail: String(it.name || '').length > 4 ? String(it.name).slice(3, 4) : '',
+/* 左侧站点标签：与折线图完全一致的等距槽位排布（自上而下均匀，与数据点位置无关） */
+function spreadLabels(items) {
+  const TOP_PCT = 7                                  // 顶部留白（同折线图）
+  const STEP_PCT = (100 - TOP_PCT * 2) / (10 - 1)    // 固定槽距：按满 10 站计
+  return [...items].map((item, index) => ({
+    name: item.name,
+    color: item.color,
+    pct: TOP_PCT + index * STEP_PCT,
+    head: String(item.name || '').slice(0, 3),
+    tail: String(item.name || '').length > 4 ? String(item.name).slice(3, 4) : '',
   }))
 }
 
