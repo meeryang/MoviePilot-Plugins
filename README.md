@@ -8,6 +8,7 @@
 
 | 插件 | 说明 |
 |---|---|
+| **DownloadMonitor**<br>下载任务监控 | qB / Transmission 全任务监控。首页卡片 + 独立页面双形态：下载上传明细、标签筛选；**流量分布**（8 项指标、三层圆环饼图、近 N 日上传/下载折线、做种分布散点、历史流量多曲线，站点筛选 / TOP N / 日期区间三下拉）；**站点数据**（13 个 PT 站的做种、时魔、积分与今日增量明细表） |
 | **YtsIndexer** | 让 YTS（yts.gg）参与搜索与浏览。用 JSON API 而非 RSS，7.7 万部电影 |
 | **ProwlarrSitesIndexer** | 把 Prowlarr 里的全部索引器通过 Torznab 统一接入，一个插件覆盖多站 |
 | **ImdbSearch** | 按关键词搜 IMDb，再用 IMDb ID 回站点精确找资源 |
@@ -38,6 +39,7 @@ v2 用户请勿使用。
 
 ### 各插件的前置条件
 
+- **DownloadMonitor**：至少配置一个下载器（qBittorrent / Transmission）；站点数据来自 MoviePilot 自身的站点用户数据刷新，需要先在 MP 里绑定 PT 站点并开启用户数据同步
 - **YtsIndexer**：需要能访问 `yts.gg`（官方 API 只在裸域名可用，`yts.torrentsbay.org` 被 Cloudflare 全站拦截）
 - **ProwlarrSitesIndexer**：需要本地已有 Prowlarr，并在插件里填地址与 API Key
 - **AniBTIndexer / MikanIndexer / NyaaIndexer**：只需网络可达对应站点
@@ -60,6 +62,9 @@ v2 用户请勿使用。
 ```
 ├── package.v3.json          # v3 插件索引
 ├── plugins.v3/
+│   ├── downloadmonitor/
+│   │   ├── __init__.py
+│   │   └── frontend/            # Vue 联邦前端（src + dist）
 │   ├── anibtindexer/__init__.py
 │   ├── imdbsearch/__init__.py
 │   ├── lxmusicdownloader/__init__.py
