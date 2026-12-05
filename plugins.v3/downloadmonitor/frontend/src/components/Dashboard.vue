@@ -118,15 +118,6 @@
         </div>
 
         <!-- 站点筛选与 TOP N / 区间：置于 8 个数据框下方 -->
-        <div v-if="showTraffic" class="dm-pt__filters">
-          <div class="dm-pt__chips">
-            <button v-for="c in siteChips" :key="'c' + c.name" type="button"
-                    class="dm-pt__chip" :class="{ 'is-on': selectedSites.includes(c.name) }"
-                    @click="toggleSite(c.name)">
-              <i :style="{ background: c.color }" /><span class="dm-pt__lbl">{{ c.head }}<em v-if="c.tail" class="dm-pt__fade">{{ c.tail }}</em></span>
-            </button>
-          </div>
-                  </div>
 
         <!-- ② 三层圆环（外环=上传 / 中环=下载 / 内圈=数值）+ TOP6 站点 -->
         <div v-if="showTraffic" class="dm-pt__block">
@@ -309,13 +300,36 @@
 
       </div><!-- /dm-panel -->
 
-      <!-- TOP3/5/10 与 7/15/30 天：固定在面板底部，不随内容滚动 -->
-      <div v-if="showTraffic" class="dm-pt__seg dm-pt__seg--fixed">
-        <button v-for="n in [3, 5, 10]" :key="'fn' + n" type="button"
-                class="dm-pt__segbtn" :class="{ 'is-on': topN === n }" @click="setTopN(n)">TOP{{ n }}</button>
-        <span class="dm-pt__segdiv" />
-        <button v-for="d in [7, 15, 30]" :key="'fr' + d" type="button"
-                class="dm-pt__segbtn" :class="{ 'is-on': rangeDays === d }" @click="setRange(d)">{{ d }}天</button>
+      <!-- 筛选条：站点 / TOP / 日期，集中置于下方，全部用下拉菜单 -->
+      <div v-if="showTraffic" class="dm-pt__filterbar">
+        <details class="dm-pt__dd dm-pt__dd--sites">
+          <summary>
+            <span class="dm-pt__dd-key">站点</span>
+            <span class="dm-pt__dd-val">{{ selectedSites.length ? `已选 ${selectedSites.length}` : '全部' }}</span>
+          </summary>
+          <div class="dm-pt__dd-menu">
+            <button type="button" class="dm-pt__dd-all" @click="clearSites()">显示全部站点</button>
+            <label v-for="c in siteChips" :key="'dd' + c.name" class="dm-pt__dd-item">
+              <input type="checkbox" :checked="selectedSites.includes(c.name)" @change="toggleSite(c.name)">
+              <i :style="{ background: c.color }" />
+              <span class="dm-pt__dd-name">{{ c.name }}</span>
+            </label>
+          </div>
+        </details>
+
+        <label class="dm-pt__dd">
+          <span class="dm-pt__dd-key">TOP</span>
+          <select :value="topN" @change="setTopN(Number($event.target.value))">
+            <option v-for="n in [3, 5, 10]" :key="'st' + n" :value="n">TOP{{ n }}</option>
+          </select>
+        </label>
+
+        <label class="dm-pt__dd">
+          <span class="dm-pt__dd-key">日期</span>
+          <select :value="rangeDays" @change="setRange(Number($event.target.value))">
+            <option v-for="d in [7, 15, 30]" :key="'sd' + d" :value="d">{{ d }} 天</option>
+          </select>
+        </label>
       </div>
     </div>
   </div>
@@ -621,6 +635,19 @@ function toggleSite(name) {
   focusSite.value = ''
   saveFilter()
 }
+function closeDropdowns(e) {
+  const t = e.target
+  document.querySelectorAll('details.dm-pt__dd[open]').forEach((d) => {
+    if (!t || !d.contains(t)) d.removeAttribute('open')
+  })
+}
+
+function clearSites() {
+  selectedSites.value = []
+  focusSite.value = ''
+  saveFilter()
+}
+
 function setTopN(n) { topN.value = n; saveFilter() }
 function setRange(n) {
   if (rangeDays.value === n) return
@@ -1046,6 +1073,9 @@ async function loadEnhance() {
   } catch { /* 未安装 PT 数据统计插件：忽略 */ }
 }
 
+onMounted(() => { document.addEventListener('click', closeDropdowns) })
+onUnmounted(() => { document.removeEventListener('click', closeDropdowns) })
+
 onMounted(async () => {
   restoreScroll()
   load()
@@ -1259,6 +1289,95 @@ onUnmounted(() => {
 /* 图表并排容器（窄屏自动上下堆叠） */
 /* 折线图筛选栏：站点多选 chips + TOP N + 时间范围 */
 .dm-pt__filters { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 8px; }
+/* ===== 筛选条：站点 / TOP / 日期，集中在下方，全部下拉 ===== */
+.dm-pt__filterbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-block-start: 6px;
+  padding-block: 6px 2px;
+  border-block-start: 1px solid rgba(var(--v-theme-on-surface), .14);
+  background: rgb(var(--v-theme-surface));
+}
+.dm-pt__dd {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: .74rem;
+  color: rgba(var(--v-theme-on-surface), .8);
+}
+.dm-pt__dd > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  list-style: none;
+  cursor: pointer;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .22);
+  background: rgba(var(--v-theme-on-surface), .04);
+}
+.dm-pt__dd > summary::-webkit-details-marker { display: none; }
+.dm-pt__dd > summary::after { content: '▾'; font-size: .6rem; opacity: .7; }
+.dm-pt__dd[open] > summary { background: rgba(var(--v-theme-primary), .16); border-color: rgba(var(--v-theme-primary), .5); color: rgb(var(--v-theme-primary)); }
+.dm-pt__dd-key { opacity: .65; }
+.dm-pt__dd-val { font-weight: 600; }
+.dm-pt__dd select {
+  font: inherit;
+  font-size: .74rem;
+  padding: 3px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .22);
+  background: rgba(var(--v-theme-on-surface), .04);
+  color: inherit;
+  cursor: pointer;
+}
+.dm-pt__dd select:focus { outline: none; border-color: rgba(var(--v-theme-primary), .5); }
+/* 站点下拉面板：向上弹出，避免被 surface 的 overflow 裁切 */
+.dm-pt__dd-menu {
+  position: absolute;
+  inset-block-end: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 40;
+  min-inline-size: 168px;
+  max-block-size: 216px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .16);
+  background: rgb(var(--v-theme-surface));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .18);
+}
+.dm-pt__dd-all {
+  display: block;
+  inline-size: 100%;
+  text-align: start;
+  font: inherit;
+  font-size: .72rem;
+  padding: 4px 8px;
+  margin-block-end: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-primary), .12);
+  color: rgb(var(--v-theme-primary));
+  cursor: pointer;
+}
+.dm-pt__dd-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: .72rem;
+}
+.dm-pt__dd-item:hover { background: rgba(var(--v-theme-on-surface), .06); }
+.dm-pt__dd-item input { inline-size: 13px; block-size: 13px; accent-color: rgb(var(--v-theme-primary)); cursor: pointer; }
+.dm-pt__dd-item i { inline-size: 8px; block-size: 8px; border-radius: 50%; flex: 0 0 auto; }
+.dm-pt__dd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-pt__chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
 .dm-pt__chip {
   display: inline-flex; align-items: center; justify-content: center; gap: 1px;
