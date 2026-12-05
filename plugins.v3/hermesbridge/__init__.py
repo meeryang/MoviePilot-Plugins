@@ -29,6 +29,8 @@ ALL_TYPES = ["订阅", "资源下载", "整理入库", "插件", "站点", "手�
 # 密钥文件：容器内 /config/hermesbridge.key（600）。
 # 配置框留空时自动从这里读取，因此无需在界面上填写 API Key。
 KEY_FILE = "/config/hermesbridge.key"
+# 微信推送 webhook 的鉴权 token（600），由宿主机 hermes-webpush 服务校验
+WEBHOOK_TOKEN_FILE = "/config/webpush_token"
 
 # 新建插件时默认勾选的类型（站点签到/监控类太吵，默认关掉）
 DEFAULT_TYPES = ["订阅", "资源下载", "整理入库", "插件"]
@@ -41,7 +43,7 @@ class HermesBridge(_PluginBase):
     plugin_desc = "把 MoviePilot 的通知推送给虾虾，可按类型筛选，由虾虾判断后决定是否推微信"
     plugin_icon = "Hermes.png"
     plugin_color = "#7C4DFF"
-    plugin_version = "1.0.2"
+    plugin_version = "1.1.0"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang/MoviePilot-Plugins"
     plugin_config_prefix = "hermesbridge_"
@@ -49,8 +51,9 @@ class HermesBridge(_PluginBase):
     auth_level = 1
 
     _enabled: bool = False
-    _hermes_url: str = "http://192.168.31.18:8642"
+    _hermes_url: str = "http://192.168.31.18:8766"
     _api_key: str = ""
+    _webhook_token: str = ""
     _push_types: List[str] = []
     _interval: int = 60
     _dedupe_minutes: int = 120
@@ -73,14 +76,16 @@ class HermesBridge(_PluginBase):
         self._enabled = False
         self._push_types = list(DEFAULT_TYPES)
         self._api_key = self._read_key_file()
+        self._webhook_token = self._read_webhook_token()
         data = self.get_data("state") or {}
 
         if config:
             self._enabled = bool(config.get("enabled"))
-            self._hermes_url = (config.get("hermes_url") or "http://192.168.31.18:8642").strip().rstrip("/")
+            self._hermes_url = (config.get("hermes_url") or "http://192.168.31.18:8766").strip().rstrip("/")
             self._api_key = (config.get("api_key") or "").strip()
             if not self._api_key:
                 self._api_key = self._read_key_file()
+            self._webhook_token = (config.get("webhook_token") or "").strip() or self._read_webhook_token()
             pt = config.get("push_types")
             if isinstance(pt, str):
                 pt = [x.strip() for x in pt.replace("，", ",").split(",") if x.strip()]
@@ -108,8 +113,8 @@ class HermesBridge(_PluginBase):
         if not self._enabled:
             logger.info("【虾虾桥接】未启用")
             return
-        if not self._api_key:
-            logger.warn("【虾虾桥接】未配置 Hermes API Key，无法推送")
+        if not self._webhook_token:
+            logger.warn("【虾虾桥接】未配置 Webhook Token，无法推送微信")
             return
 
         # 首次启动：只记录当前最大 id，避免把历史通知全推一遍
@@ -142,6 +147,16 @@ class HermesBridge(_PluginBase):
                 return fp.read().strip()
         except Exception as err:  # noqa: BLE001
             logger.warn(f"【虾虾桥接】读取密钥文件 {KEY_FILE} 失败：{err}")
+            return ""
+
+    @staticmethod
+    def _read_webhook_token() -> str:
+        """读取微信推送 webhook 的鉴权 token。"""
+        try:
+            with open(WEBHOOK_TOKEN_FILE, "r", encoding="utf-8") as fp:
+                return fp.read().strip()
+        except Exception as err:  # noqa: BLE001
+            logger.warn(f"【虾虾桥接】读取 webhook token 失败：{err}")
             return ""
 
     def _max_id(self) -> int:
@@ -216,17 +231,13 @@ class HermesBridge(_PluginBase):
         )
         try:
             resp = requests.post(
-                f"{self._hermes_url}/v1/chat/completions",
+                f"{self._hermes_url}/push",
                 headers={
                     "Content-Type": "application/json",
-                    "Authorization": f"Bearer {self._api_key}",
+                    "X-Token": self._webhook_token,
                 },
-                json={
-                    "model": "hermes",
-                    "messages": [{"role": "user", "content": content}],
-                    "stream": False,
-                },
-                timeout=90,
+                json={"title": "", "text": content},
+                timeout=45,
             )
             if resp.status_code == 200:
                 return True
@@ -311,9 +322,9 @@ class HermesBridge(_PluginBase):
                                 "props": {"cols": 12, "md": 4},
                                 "content": [{
                                     "component": "VTextField",
-                                    "props": {"model": "api_key", "label": "Hermes API Key（可留空）",
+                                    "props": {"model": "webhook_token", "label": "Webhook Token（可留空）",
                                               "type": "password",
-                                              "hint": "留空则自动读取容器内 /config/hermesbridge.key",
+                                              "hint": "留空则自动读取容器内 /config/webpush_token",
                                               "persistent-hint": True},
                                 }],
                             },
@@ -390,8 +401,9 @@ class HermesBridge(_PluginBase):
             }
         ], {
             "enabled": False,
-            "hermes_url": "http://192.168.31.18:8642",
+            "hermes_url": "http://192.168.31.18:8766",
             "api_key": "",
+            "webhook_token": "",
             "push_types": list(DEFAULT_TYPES),
             "interval": 60,
             "dedupe_minutes": 120,
