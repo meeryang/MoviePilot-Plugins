@@ -214,6 +214,12 @@
           <div class="dm-pt__box">
             <div class="dm-pt__cap">做种分布 · 横轴做种人数 / 纵轴单种体积 GB（共 {{ seedScatter.total }} 个种子）</div>
             <div v-if="seedScatter.hasData" class="dm-pt__chart">
+              <div class="dm-pt__tags">
+                <span v-for="l in seedScatter.labels" :key="'ss' + l.name" class="dm-pt__tag"
+                      :style="{ top: l.pct + '%' }" @click="toggleFocus(l.name)">
+                  <i :style="{ background: l.color }" /><span class="dm-pt__lbl">{{ l.head }}<em v-if="l.tail" class="dm-pt__fade">{{ l.tail }}</em></span>
+                </span>
+              </div>
               <div class="dm-pt__ylab">
                 <span v-for="t in seedScatter.yTicks" :key="'sy' + t.v" :style="{ top: t.pct + '%' }">{{ t.v }}</span>
               </div>
@@ -245,6 +251,12 @@
           <div class="dm-pt__box">
             <div class="dm-pt__cap">历史流量 · 各站点累计 GB（实线上传 / 虚线下载）</div>
             <div v-if="historyChart.hasData" class="dm-pt__chart">
+              <div class="dm-pt__tags">
+                <span v-for="l in historyChart.labels" :key="'hs' + l.name" class="dm-pt__tag"
+                      :style="{ top: l.pct + '%' }" @click="toggleFocus(l.name)">
+                  <i :style="{ background: l.color }" /><span class="dm-pt__lbl">{{ l.head }}<em v-if="l.tail" class="dm-pt__fade">{{ l.tail }}</em></span>
+                </span>
+              </div>
               <div class="dm-pt__ylab">
                 <span v-for="t in historyChart.yTicks" :key="'hy' + t.v" :style="{ top: t.pct + '%' }">{{ t.v }}</span>
               </div>
@@ -676,7 +688,7 @@ const seedScatter = computed(() => {
     .filter((s) => s.pts.length)
     .sort((a, b) => b.pts.length - a.pts.length)
     .slice(0, Math.max(Number(topN.value) || 10, 1))
-  if (!rows.length) return { sites: [], hasData: false, xTicks: [], yTicks: [], total: 0, xMax: 0 }
+  if (!rows.length) return { sites: [], labels: [], hasData: false, xTicks: [], yTicks: [], total: 0, xMax: 0 }
   let xMax = 1
   let yMax = 0
   let total = 0
@@ -693,12 +705,17 @@ const seedScatter = computed(() => {
     color: s.color,
     dots: s.pts.map((p) => ({ x: xOf(p[0]).toFixed(1), y: yOf(p[1]).toFixed(1) })),
   }))
+  // 左侧站点名：取该站点体积最大那个点的纵向位置
+  const labels = spreadLabels(rows.map((s) => {
+    const maxGb = s.pts.reduce((mx, p) => Math.max(mx, p[1]), 0)
+    return { name: s.name, color: s.color, pct: (yOf(maxGb) / CHART_H) * 100 }
+  }))
   const yTicks = sc.list.map((v) => ({ v, y: yOf(v).toFixed(1), pct: (yOf(v) / CHART_H) * 100 })).reverse()
   const xTicks = Array.from({ length: AXIS_MIN_TICKS }, (_, i) => {
     const v = Math.round((xMax / (AXIS_MIN_TICKS - 1)) * i)
     return { v, pct: ((xOf(v) / CHART_W) * 100).toFixed(2) }
   })
-  return { sites, hasData: true, xTicks, yTicks, total, xMax }
+  return { sites, labels, hasData: true, xTicks, yTicks, total, xMax }
 })
 
 /* 历史流量：每站点一条彩色曲线（实线上传/虚线下载），纵轴 GB
@@ -708,7 +725,7 @@ const historyChart = computed(() => {
   const w = weekRaw.value || {}
   const days = (w.days || []).slice()
   const n = days.length
-  if (!n) return { days: [], lines: [], yTicks: [], xTicks: [], hasData: false }
+  if (!n) return { days: [], lines: [], labels: [], yTicks: [], xTicks: [], hasData: false }
   const rows = (w.sites || [])
     .filter((s) => !selectedSites.value.length || selectedSites.value.includes(s.name))
     .map((s) => {
@@ -727,7 +744,7 @@ const historyChart = computed(() => {
     .filter((s) => s.up.some((v) => v > 0) || s.down.some((v) => v > 0))
     .sort((a, b) => (b.up[n - 1] + b.down[n - 1]) - (a.up[n - 1] + a.down[n - 1]))
     .slice(0, Math.max(Number(topN.value) || 10, 1))
-  if (!rows.length) return { days, lines: [], yTicks: [], xTicks: [], hasData: false }
+  if (!rows.length) return { days, lines: [], labels: [], yTicks: [], xTicks: [], hasData: false }
   let maxV = 0
   rows.forEach((s) => { maxV = Math.max(maxV, s.up[n - 1], s.down[n - 1]) })
   const sc = axisScale(maxV)
@@ -741,13 +758,17 @@ const historyChart = computed(() => {
     lines.push({ key: s.name + ':down', color: s.color, dash: '3 2', path: toPath(s.down) })
   })
   const yTicks = sc.list.map((v) => ({ v, y: yOf(v).toFixed(1), pct: (yOf(v) / CHART_H) * 100 })).reverse()
+  // 左侧站点名：取上传曲线末端位置（与实线终点对齐）
+  const labels = spreadLabels(rows.map((s) => ({
+    name: s.name, color: s.color, pct: (yOf(s.up[n - 1]) / CHART_H) * 100,
+  })))
   const step = Math.max(Math.round((n - 1) / (AXIS_MIN_TICKS - 1)), 1)
   const xTicks = []
   for (let i = 0; i < n; i += step) xTicks.push({ label: days[i], pct: ((xOf(i) / CHART_W) * 100).toFixed(2) })
   if (xTicks.length && xTicks[xTicks.length - 1].label !== days[n - 1]) {
     xTicks.push({ label: days[n - 1], pct: '100.00' })
   }
-  return { days, lines, yTicks, xTicks, hasData: true }
+  return { days, lines, labels, yTicks, xTicks, hasData: true }
 })
 
 const ptdMap = ref({})          // PT 数据统计插件增强（预估时魔 / 做种积分），未装则为空
@@ -894,6 +915,24 @@ const CHART_W = 214
 const CHART_PAD = 4
 const AXIS_MIN_TICKS = 6
 const CHART_PAD_LEFT = 48
+
+/* 站点标签纵向去重叠：按 pct 排序后保证最小间距，避免多站点挤在一起 */
+function spreadLabels(items, minGap = 6) {
+  const list = [...items].sort((a, b) => a.pct - b.pct)
+  let prev = -Infinity
+  for (const it of list) {
+    if (it.pct - prev < minGap) it.pct = prev + minGap
+    prev = it.pct
+  }
+  const over = list.length ? list[list.length - 1].pct - 100 : 0
+  if (over > 0) list.forEach((it) => { it.pct -= over })
+  return list.map((it) => ({
+    ...it,
+    pct: Math.min(100, Math.max(0, it.pct)),
+    head: String(it.name || '').slice(0, 3),
+    tail: String(it.name || '').length > 4 ? String(it.name).slice(3, 4) : '',
+  }))
+}
 
 function axisScale(max) {
   const m = Math.max(0, Number(max || 0))
@@ -1512,7 +1551,7 @@ onUnmounted(() => {
 .dm-pt__plot { flex: 1 1 auto; min-inline-size: 0; display: flex; flex-direction: column; }
 .dm-pt__canvas { position: relative; inline-size: 100%; }
 /* 末端标签：右侧列，45° 引出线连回折线终点 */
-.dm-pt__tags { position: absolute; inset-block-start: 0; block-size: 144px; inset-inline-start: 0; inline-size: 52px; inset-inline-end: auto; pointer-events: none; z-index: 1; }
+.dm-pt__tags { position: absolute; inset-block-start: 0; block-size: 216px; inset-inline-start: 0; inline-size: 52px; inset-inline-end: auto; pointer-events: none; z-index: 1; }
 .dm-pt__tag {
   position: absolute; inset-inline-start: 0; transform: translateY(-50%);
   display: inline-flex; align-items: center; gap: 4px;
