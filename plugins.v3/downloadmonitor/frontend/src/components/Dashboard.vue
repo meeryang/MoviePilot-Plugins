@@ -1135,7 +1135,14 @@ onUnmounted(() => {
 }
 
 /* 头部：网速块与标题首行同高 → 水平中线对齐 */
-.dm-dash__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: var(--dm-gap); flex: 0 0 auto; }
+.dm-dash__head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  flex: 0 0 auto;
+  /* 标题下方分割线（参考流量分布页标题的分隔风格）*/
+  margin-block-end: 6px;
+  padding-block-end: 6px;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
+}
 .dm-dash__head-copy { min-width: 0; }
 .dm-dash__title { margin: 0; font-size: .95rem; font-weight: 700; line-height: 1.3; }
 /* 副标题（Download Monitor）：与 updated 同款字体，左对齐标题 */
@@ -1271,7 +1278,12 @@ onUnmounted(() => {
   padding-right: 2px;
 }
 .dm-panel > .dm-dash__surface { flex: 1 1 auto; min-block-size: 0; overflow: visible; }
-.dm-pt__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: var(--dm-gap); }
+.dm-pt__head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  margin-block-end: 6px;
+  padding-block-end: 6px;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
+}
 .dm-pt__title { font-size: .95rem; font-weight: 700; }
 .dm-pt__updated { color: rgba(var(--v-theme-on-surface), .6); font-size: .72rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
