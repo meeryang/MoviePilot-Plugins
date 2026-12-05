@@ -1689,12 +1689,11 @@ onUnmounted(() => {
 /* ===== 站点数据卡片：弧角矩形，横向不少于两列 ===== */
 .dm-pt__cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(268px, 1fr));
+  /* 卡片固定宽度，不随容器拉伸 */
+  grid-template-columns: repeat(auto-fill, 320px);
   gap: 10px;
   align-content: start;
-}
-@media (max-inline-size: 760px) {
-  .dm-pt__cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  justify-content: start;
 }
 .dm-pt__card {
   display: flex; flex-direction: column; gap: 8px;
@@ -1710,7 +1709,13 @@ onUnmounted(() => {
 /* 分割线 */
 .dm-pt__card-sep { block-size: 1px; background: rgba(var(--v-theme-on-surface), .12); }
 /* 传下载 2 列 × 3 行 */
-.dm-pt__card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+/* 上传 / 下载两列：内容左对齐不拉伸，列间距 40px */
+.dm-pt__card-grid {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 6px 40px;
+  justify-content: start;
+}
 .dm-pt__card-cell { display: flex; flex-direction: column; gap: 1px; min-inline-size: 0; }
 .dm-pt__card-cell > span { font-size: .62rem; color: rgba(var(--v-theme-on-surface), .55); white-space: nowrap; }
 .dm-pt__card-cell > b { font-size: .74rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
