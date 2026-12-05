@@ -859,12 +859,12 @@ function savePtCache() {
 
 
 /* 站点卡片列宽策略：
-   容器能容纳的卡片数 < 卡片总数（即能排两排及以上）→ 固定 170px、尽可能多排；
+   容器能容纳的卡片数 < 卡片总数（即能排两排及以上）→ 固定 150px、尽可能多排；
    否则（只有一排）→ 拉伸铺满整行。 */
 const cardsRef = ref(null)
 const cardsWidth = ref(0)
 let cardsRO = null
-const CARDS_MIN_W = 170
+const CARDS_MIN_W = 150
 const CARDS_GAP = 10
 const cardsStyle = computed(() => {
   const w = Number(cardsWidth.value) || 0
@@ -1719,7 +1719,7 @@ onUnmounted(() => {
 .dm-pt__cards {
   display: grid;
   /* 卡片固定宽度，不随容器拉伸 */
-  grid-template-columns: repeat(auto-fill, 170px);
+  grid-template-columns: repeat(auto-fill, 150px);
   gap: 10px;
   align-content: start;
   justify-content: start;
@@ -1742,7 +1742,7 @@ onUnmounted(() => {
 .dm-pt__card-grid {
   display: grid;
   grid-template-columns: max-content max-content;
-  gap: 6px 30px;
+  gap: 6px 20px;
   justify-content: start;
 }
 .dm-pt__card-cell { display: flex; flex-direction: column; gap: 1px; min-inline-size: 0; }
