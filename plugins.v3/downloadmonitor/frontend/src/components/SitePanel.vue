@@ -1138,9 +1138,10 @@ onUnmounted(() => {
 .dm-dash__head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
   flex: 0 0 auto;
-  /* 标题下方分割线（参考流量分布页标题的分隔风格）*/
-  margin-block-end: 6px;
-  padding-block-end: 6px;
+  /* 标题上、下各一条分割线（参考流量分布页的分隔风格）*/
+  margin-block: 6px;
+  padding-block: 6px;
+  border-block-start: 1px solid rgba(var(--v-theme-on-surface), .12);
   border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
 }
 .dm-dash__head-copy { min-width: 0; }
