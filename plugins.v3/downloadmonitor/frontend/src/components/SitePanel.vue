@@ -329,19 +329,29 @@
           </div>
         </details>
 
-        <label class="dm-pt__dd">
-          <span class="dm-pt__dd-key">TOP</span>
-          <select :value="topN" @change="setTopN(Number($event.target.value))">
-            <option v-for="n in [3, 5, 10]" :key="'st' + n" :value="n">TOP{{ n }}</option>
-          </select>
-        </label>
+        <details class="dm-pt__dd dm-pt__dd--pick">
+          <summary>
+            <span class="dm-pt__dd-key">TOP</span>
+            <span class="dm-pt__dd-val">TOP{{ topN }}</span>
+          </summary>
+          <div class="dm-pt__dd-menu dm-pt__dd-menu--pick">
+            <button v-for="n in [3, 5, 10]" :key="'st' + n" type="button"
+                    class="dm-pt__dd-item" :class="{ 'is-on': topN === n }"
+                    @click="pickAndClose('top', n)">TOP{{ n }}</button>
+          </div>
+        </details>
 
-        <label class="dm-pt__dd">
-          <span class="dm-pt__dd-key">日期</span>
-          <select :value="rangeDays" @change="setRange(Number($event.target.value))">
-            <option v-for="d in [7, 15, 30]" :key="'sd' + d" :value="d">{{ d }} 天</option>
-          </select>
-        </label>
+        <details class="dm-pt__dd dm-pt__dd--pick">
+          <summary>
+            <span class="dm-pt__dd-key">日期</span>
+            <span class="dm-pt__dd-val">{{ rangeDays }} 天</span>
+          </summary>
+          <div class="dm-pt__dd-menu dm-pt__dd-menu--pick">
+            <button v-for="d in [7, 15, 30]" :key="'sd' + d" type="button"
+                    class="dm-pt__dd-item" :class="{ 'is-on': rangeDays === d }"
+                    @click="pickAndClose('range', d)">{{ d }} 天</button>
+          </div>
+        </details>
       </div>
     </div>
   </div>
@@ -652,6 +662,13 @@ function closeDropdowns(e) {
   document.querySelectorAll('details.dm-pt__dd[open]').forEach((d) => {
     if (!t || !d.contains(t)) d.removeAttribute('open')
   })
+}
+
+/* 下拉里选完即收起 */
+function pickAndClose(kind, value) {
+  if (kind === 'top') setTopN(value)
+  else setRange(value)
+  document.querySelectorAll('details.dm-pt__dd[open]').forEach((d) => d.removeAttribute('open'))
 }
 
 function clearSites() {
@@ -1416,12 +1433,25 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
+  padding: 4px 9px;
+  border: 0;
   border-radius: 6px;
-  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   font-size: .72rem;
+  text-align: start;
+  cursor: pointer;
 }
 .dm-pt__dd-item:hover { background: rgba(var(--v-theme-on-surface), .06); }
+/* 单选下拉里的当前项高亮（与站点 chips 选中态同色系）*/
+.dm-pt__dd-item.is-on {
+  background: rgba(var(--v-theme-primary), .16);
+  color: rgb(var(--v-theme-primary));
+  font-weight: 600;
+}
+/* TOP / 日期下拉：窄版菜单，按内容宽度 */
+.dm-pt__dd-menu--pick { min-inline-size: 88px; max-block-size: none; }
 .dm-pt__dd-item input { inline-size: 13px; block-size: 13px; accent-color: rgb(var(--v-theme-primary)); cursor: pointer; }
 .dm-pt__dd-item i { inline-size: 8px; block-size: 8px; border-radius: 50%; flex: 0 0 auto; }
 .dm-pt__dd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
