@@ -282,7 +282,7 @@
         </div>
 
         <!-- ④ 站点数据：弧角卡片，横向两列起（窄屏回落单列） -->
-        <div v-if="showSites" class="dm-pt__cards">
+        <div v-if="showSites" ref="cardsRef" class="dm-pt__cards" :style="cardsStyle">
           <div v-for="s in siteRows" :key="s.domain" class="dm-pt__card" :title="s.domain">
             <!-- 站点名：加粗，圆点与图表配色同源 -->
             <div class="dm-pt__card-head">
@@ -857,6 +857,24 @@ function savePtCache() {
 }
 
 
+
+/* 站点卡片列宽策略：
+   容器能容纳的卡片数 < 卡片总数（即能排两排及以上）→ 固定 200px、尽可能多排；
+   否则（只有一排）→ 拉伸铺满整行。 */
+const cardsRef = ref(null)
+const cardsWidth = ref(0)
+let cardsRO = null
+const CARDS_MIN_W = 200
+const CARDS_GAP = 10
+const cardsStyle = computed(() => {
+  const w = Number(cardsWidth.value) || 0
+  const n = Math.max(siteRows.value.length, 1)
+  if (w <= 0) return { gridTemplateColumns: `repeat(auto-fill, ${CARDS_MIN_W}px)` }
+  const perRow = Math.max(1, Math.floor((w + CARDS_GAP) / (CARDS_MIN_W + CARDS_GAP)))
+  if (n <= perRow) return { gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }
+  return { gridTemplateColumns: `repeat(auto-fill, ${CARDS_MIN_W}px)` }
+})
+
 /* 站点卡片取值：无有效数值统一显示 '/' */
 function valSize(v) {
   const n = Number(v)
@@ -1176,7 +1194,18 @@ async function loadEnhance() {
   } catch { /* 未安装 PT 数据统计插件：忽略 */ }
 }
 
-onMounted(() => { document.addEventListener('click', closeDropdowns) })
+onMounted(() => {
+  document.addEventListener('click', closeDropdowns)
+  nextTick(() => {
+    if (cardsRef.value && typeof ResizeObserver !== 'undefined') {
+      cardsRO = new ResizeObserver((entries) => {
+        cardsWidth.value = entries[0]?.contentRect?.width || 0
+      })
+      cardsRO.observe(cardsRef.value)
+    }
+  })
+})
+onUnmounted(() => { if (cardsRO) { cardsRO.disconnect(); cardsRO = null } })
 onUnmounted(() => { document.removeEventListener('click', closeDropdowns) })
 
 onMounted(async () => {
@@ -1690,7 +1719,7 @@ onUnmounted(() => {
 .dm-pt__cards {
   display: grid;
   /* 卡片固定宽度，不随容器拉伸 */
-  grid-template-columns: repeat(auto-fill, 320px);
+  grid-template-columns: repeat(auto-fill, 200px);
   gap: 10px;
   align-content: start;
   justify-content: start;
@@ -1713,7 +1742,7 @@ onUnmounted(() => {
 .dm-pt__card-grid {
   display: grid;
   grid-template-columns: max-content max-content;
-  gap: 6px 40px;
+  gap: 6px 35px;
   justify-content: start;
 }
 .dm-pt__card-cell { display: flex; flex-direction: column; gap: 1px; min-inline-size: 0; }
