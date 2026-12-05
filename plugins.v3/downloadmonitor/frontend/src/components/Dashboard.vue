@@ -177,7 +177,7 @@
                           :style="{ stroke: s.color, opacity: s.dim ? 0.15 : 1 }" />
                   </svg>
                 </div>
-                <div class="dm-pt__xaxis"><span class="dm-pt__unit">GB/日期</span><span v-for="(t, i) in week.ticks" :key="'ud' + i" class="dm-pt__xtick is-tilt">{{ t.label }}</span></div>
+                <div class="dm-pt__xaxis"><span class="dm-pt__unit">GB/日期</span><span v-for="(t, i) in week.ticks" :key="'ud' + i" class="dm-pt__xtick is-tilt" :style="{ insetInlineStart: (t.x / 214 * 100).toFixed(2) + '%' }">{{ t.label }}</span></div>
               </div>
             </div>
           </div>
@@ -203,7 +203,7 @@
                           :style="{ stroke: s.color, opacity: s.dim ? 0.15 : 1 }" />
                   </svg>
                 </div>
-                <div class="dm-pt__xaxis"><span class="dm-pt__unit">GB/日期</span><span v-for="(t, i) in week.ticks" :key="'dd' + i" class="dm-pt__xtick is-tilt">{{ t.label }}</span></div>
+                <div class="dm-pt__xaxis"><span class="dm-pt__unit">GB/日期</span><span v-for="(t, i) in week.ticks" :key="'dd' + i" class="dm-pt__xtick is-tilt" :style="{ insetInlineStart: (t.x / 214 * 100).toFixed(2) + '%' }">{{ t.label }}</span></div>
               </div>
             </div>
           </div>
@@ -236,9 +236,8 @@
                   </svg>
                 </div>
                 <div class="dm-pt__xaxis">
-                  <span v-for="t in seedScatter.xTicks" :key="'sx' + t.v" class="dm-pt__xwrap">
-                    <span class="dm-pt__xtick is-tilt">{{ t.v }}</span>
-                  </span>
+                  <span v-for="t in seedScatter.xTicks" :key="'sx' + t.v" class="dm-pt__xtick is-tilt"
+                        :style="{ insetInlineStart: t.pct + '%' }">{{ t.v }}</span>
                 </div>
               </div>
             </div>
@@ -271,9 +270,8 @@
                   </svg>
                 </div>
                 <div class="dm-pt__xaxis">
-                  <span v-for="(t, i) in historyChart.xTicks" :key="'hx' + i" class="dm-pt__xwrap">
-                    <span class="dm-pt__xtick is-tilt">{{ t.label }}</span>
-                  </span>
+                  <span v-for="(t, i) in historyChart.xTicks" :key="'hx' + i" class="dm-pt__xtick is-tilt"
+                        :style="{ insetInlineStart: t.pct + '%' }">{{ t.label }}</span>
                 </div>
               </div>
             </div>
@@ -1560,7 +1558,7 @@ onUnmounted(() => {
 /* 折线图 */
 .dm-pt__chart { position: relative; display: flex; align-items: stretch; gap: 0; inline-size: 100%; min-inline-size: 0; padding-inline-start: 52px; }
 .dm-pt__ylab {
-  position: relative; flex: 0 0 auto; inline-size: 18px; block-size: 144px;
+  position: relative; flex: 0 0 auto; inline-size: 18px; block-size: 216px;
   display: block; margin-inline-start: -10px; margin-inline-end: 10px;  /* 数值整体左移 10px（原 -15px 再右移 5px），绘图区位置不变 */
   font-size: .54rem; line-height: 1;
   color: rgba(var(--v-theme-on-surface), .5); font-variant-numeric: tabular-nums;
@@ -1597,10 +1595,16 @@ onUnmounted(() => {
 /* 新增坐标系图表统一高度：原 144 + 1/2 = 216（对应 script 里的 CHART_H）*/
 .dm-pt__svg--tall { block-size: 216px; }
 /* 该页全部图表：x 轴文字以右上角为圆心逆时针 45° */
+/* 横轴刻度：右缘锚在网格线百分比处，以右上角为圆心逆时针 45° */
+.dm-pt__xaxis > .dm-pt__xtick {
+  position: absolute;
+  inset-block-start: 2px;
+  white-space: nowrap;
+  transform: translateX(-100%) rotate(-45deg);
+  transform-origin: top right;
+}
 .dm-pt__xtick.is-tilt {
   display: inline-block;
-  transform: rotate(-45deg);
-  transform-origin: top right;
   white-space: nowrap;
 }
 /* 折线图背景网格线（与下方 8 格数据版块区分命名） */
@@ -1608,8 +1612,9 @@ onUnmounted(() => {
 .dm-pt__path { fill: none; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .dm-pt__xaxis {
   position: relative;
-  /* 平均分布：每个日期居中于自己的等分格，与绘图区数据点一一对应 */
-  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: center;
+  /* 绝对定位：每个刻度右缘精确落在网格线所在百分比，与纵向分割线严格对齐 */
+  display: block;
+  min-block-size: 36px;
   inline-size: 100%; max-inline-size: 100%; font-size: .58rem; line-height: 1.2;
   color: rgba(var(--v-theme-on-surface), .55); font-variant-numeric: tabular-nums;
 }
