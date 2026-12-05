@@ -172,7 +172,7 @@
                 <div class="dm-pt__canvas">
                   <svg class="dm-pt__svg dm-pt__svg--tall" viewBox="0 0 214 216" preserveAspectRatio="none">
                     <line v-for="(a, i) in week.upAxis" :key="'gy' + i" x1="0" :y1="a.y" x2="214" :y2="a.y" class="dm-pt__gridline" />
-                    <line v-for="(t, i) in week.ticks" :key="'gx' + i" :x1="t.x" y1="0" :x2="t.x" y2="68" class="dm-pt__gridline" />
+                    <line v-for="(t, i) in week.ticks" :key="'gx' + i" :x1="t.x" y1="0" :x2="t.x" y2="216" class="dm-pt__gridline" />
                     <path v-for="s in week.upLines" :key="'u' + s.name" :d="s.path" class="dm-pt__path"
                           :style="{ stroke: s.color, opacity: s.dim ? 0.15 : 1 }" />
                   </svg>
@@ -198,7 +198,7 @@
                 <div class="dm-pt__canvas">
                   <svg class="dm-pt__svg dm-pt__svg--tall" viewBox="0 0 214 216" preserveAspectRatio="none">
                     <line v-for="(a, i) in week.downAxis" :key="'gy2' + i" x1="0" :y1="a.y" x2="214" :y2="a.y" class="dm-pt__gridline" />
-                    <line v-for="(t, i) in week.ticks" :key="'gx2' + i" :x1="t.x" y1="0" :x2="t.x" y2="68" class="dm-pt__gridline" />
+                    <line v-for="(t, i) in week.ticks" :key="'gx2' + i" :x1="t.x" y1="0" :x2="t.x" y2="216" class="dm-pt__gridline" />
                     <path v-for="s in week.downLines" :key="'d' + s.name" :d="s.path" class="dm-pt__path"
                           :style="{ stroke: s.color, opacity: s.dim ? 0.15 : 1 }" />
                   </svg>
@@ -1444,7 +1444,7 @@ onUnmounted(() => {
 }
 .dm-pt__segdiv { inline-size: 1px; block-size: 12px; margin-inline: 3px; background: rgba(var(--v-theme-on-surface), .18); }
 
-.dm-pt__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: var(--dm-gap); }
+.dm-pt__pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: var(--dm-gap); }
 .dm-pt__box { min-inline-size: 0; inline-size: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .dm-pt__cap { align-self: stretch; margin-block-end: 6px; font-size: .72rem; color: rgba(var(--v-theme-on-surface), .7); font-variant-numeric: tabular-nums; }
 
