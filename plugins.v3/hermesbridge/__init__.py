@@ -43,7 +43,7 @@ class HermesBridge(_PluginBase):
     plugin_desc = "把 MoviePilot 的通知推送给虾虾，可按类型筛选，由虾虾判断后决定是否推微信"
     plugin_icon = "Hermes.png"
     plugin_color = "#7C4DFF"
-    plugin_version = "1.1.0"
+    plugin_version = "1.1.1"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang/MoviePilot-Plugins"
     plugin_config_prefix = "hermesbridge_"
@@ -239,7 +239,10 @@ class HermesBridge(_PluginBase):
                 json={"title": "", "text": content},
                 timeout=45,
             )
-            if resp.status_code == 200:
+            # 200 = 已发送；202 = 微信 session 未就绪，已入队待补推（也算接收成功）
+            if resp.status_code in (200, 202):
+                if resp.status_code == 202:
+                    logger.info("【虾虾桥接】微信 session 未就绪，已入队等待补推")
                 return True
             self._last_error = f"HTTP {resp.status_code}: {resp.text[:160]}"
             return False
