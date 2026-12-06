@@ -14,13 +14,16 @@
     <div v-show="tab === 'download'">
       <!-- 顶部 -->
       <div class="dm-head">
-        <div class="dm-h1">
-          <span class="dm-dot" />
-          增强下载管理
+        <div class="dm-head__copy">
+          <div class="dm-head__title">下载/上传速度</div>
+          <div class="dm-head__en">Download / Upload Speed</div>
         </div>
-        <div class="dm-spd">
-          <span class="dl">↓ {{ fmtSpeed(chipCounts.dlspeed) }}</span>
-          <span class="ul">↑ {{ fmtSpeed(chipCounts.upspeed) }}</span>
+        <div class="dm-head__right">
+          <div class="dm-head__speed">
+            <span class="dm-head__spd dl"><b>下载</b><em>DL</em>↓ {{ fmtSpeed(chipCounts.dlspeed) }}</span>
+            <span class="dm-head__spd ul"><b>上传</b><em>UL</em>↑ {{ fmtSpeed(chipCounts.upspeed) }}</span>
+          </div>
+          <span class="dm-head__upd">Updated {{ lastUpdated || '—' }}</span>
         </div>
         <div class="dm-flex" />
         <button class="dm-btn" :disabled="filling" @click="fillPosters">
@@ -194,6 +197,7 @@ const rows = ref<any[]>([])
 const downloaders = ref<any[]>([])
 const stats = ref<any>({ all: 0, downloading: 0, seeding: 0, paused: 0, completed: 0, error: 0, dlspeed: 0, upspeed: 0 })
 const loading = ref(false)
+const lastUpdated = ref('')
 const msg = ref('')
 const sel = ref(new Set<string>())
 const selTick = ref(0)
@@ -276,7 +280,8 @@ async function refresh(force = false) {
     rows.value = d.rows || []
     downloaders.value = d.downloaders || []
     stats.value = d.stats || stats.value
-    msg.value = `更新于 ${new Date().toLocaleTimeString()}`
+    lastUpdated.value = new Date().toLocaleTimeString()
+    msg.value = `更新于 ${lastUpdated.value}`
   } catch (e: any) {
     msg.value = `读取失败：${e?.message || e}`
   } finally {
@@ -460,12 +465,24 @@ watch(state, () => { selTick.value++ })
 
 <style scoped>
 .dm-page { padding: 8px 4px 24px; color: inherit; }
-.dm-head { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
-.dm-h1 { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; }
-.dm-dot { width: 8px; height: 8px; border-radius: 50%; background: #8d51f9; box-shadow: 0 0 8px #8d51f9; }
-.dm-spd { display: flex; gap: 10px; font-size: 12px; opacity: .75; font-variant-numeric: tabular-nums; }
-.dm-spd .dl { color: #10b981; }
-.dm-spd .ul { color: #3b82f6; }
+/* 头部：与「已完成的下载任务监控」保持一致（标题+英文 / 网速 / 刷新时间） */
+.dm-head {
+  display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap;
+  margin-block: 6px; padding-block: 6px;
+  border-block-start: 1px solid rgba(var(--v-theme-on-surface), .12);
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
+}
+.dm-head__copy { min-width: 0; }
+.dm-head__title { font-size: .95rem; font-weight: 700; line-height: 1.3; }
+.dm-head__en { margin-top: 2px; font-size: .72rem; color: rgba(var(--v-theme-on-surface), .6); font-variant-numeric: tabular-nums; }
+.dm-head__right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: 0 0 auto; }
+.dm-head__speed { display: flex; align-items: center; gap: 12px; height: calc(.95rem * 1.3); }
+.dm-head__spd { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1; }
+.dm-head__spd b { font-size: .78rem; font-weight: 700; }
+.dm-head__spd em { font-style: normal; font-size: .6rem; font-weight: 700; letter-spacing: .5px; opacity: .55; }
+.dm-head__spd.dl { color: #10b981; }
+.dm-head__spd.ul { color: #3b82f6; }
+.dm-head__upd { font-size: .72rem; color: rgba(var(--v-theme-on-surface), .6); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dm-flex { flex: 1; }
 
 .dm-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }

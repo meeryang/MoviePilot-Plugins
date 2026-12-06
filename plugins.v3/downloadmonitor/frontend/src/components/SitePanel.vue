@@ -13,8 +13,8 @@
       <!-- 头部：标题 + 右侧网速（原刷新按钮位置，靠右；与标题同一水平中线） -->
       <div v-if="showDown" class="dm-dash__head">
         <div class="dm-dash__head-copy">
-          <div class="dm-dash__title">下载任务监控</div>
-          <div class="dm-dash__subtitle">Download Monitor</div>
+          <div class="dm-dash__title">下载/上传速度</div>
+          <div class="dm-dash__subtitle">Download / Upload Speed</div>
         </div>
         <div class="dm-dash__right">
           <div class="dm-dash__speed">
@@ -102,9 +102,18 @@
       </div>
       <!-- ================= PT 站点数据（新增区块，上方内容未改动） ================= -->
       <div v-if="showTraffic || showSites" class="dm-pt" :class="{ 'is-fill': showSites && !showTraffic }">
-        <div v-if="showTraffic" class="dm-pt__head">
-          <span class="dm-pt__title">PT站点数据</span>
-          <span class="dm-pt__updated">Updated {{ siteUpdated || '—' }}</span>
+        <div v-if="showTraffic || showSites" class="dm-pt__head">
+          <div class="dm-dash__head-copy">
+            <div class="dm-dash__title">下载/上传速度</div>
+            <div class="dm-dash__subtitle">Download / Upload Speed</div>
+          </div>
+          <div class="dm-dash__right">
+            <div class="dm-dash__speed">
+              <span class="dm-dash__spd dl"><b>下载</b><em>DL</em>↓ {{ fmtSpeed(stat.dlspeed) }}</span>
+              <span class="dm-dash__spd ul"><b>上传</b><em>UL</em>↑ {{ fmtSpeed(stat.upspeed) }}</span>
+            </div>
+            <span class="dm-dash__updated">Updated {{ siteUpdated || updatedAt || '—' }}</span>
+          </div>
         </div>
 
         <div v-if="siteErr" class="dm-dash__notice">{{ siteErr }}</div>
@@ -1412,9 +1421,10 @@ onUnmounted(() => {
 }
 .dm-panel > .dm-dash__surface { flex: 1 1 auto; min-block-size: 0; overflow: visible; }
 .dm-pt__head {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
-  margin-block-end: 6px;
-  padding-block-end: 6px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  margin-block: 6px;
+  padding-block: 6px;
+  border-block-start: 1px solid rgba(var(--v-theme-on-surface), .12);
   border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
 }
 .dm-pt__title { font-size: .95rem; font-weight: 700; }
@@ -1453,11 +1463,20 @@ onUnmounted(() => {
   gap: 4px;
   font-size: .74rem;
   color: rgba(var(--v-theme-on-surface), .8);
+  /* 三个下拉统一宽度，避免文字长短导致宽度不一 */
+  flex: 0 0 116px;
+  inline-size: 116px;
+  min-inline-size: 0;
+  max-inline-size: 116px;
 }
 .dm-pt__dd > summary {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  inline-size: 100%;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  justify-content: flex-start;
   list-style: none;
   cursor: pointer;
   padding: 3px 9px;
@@ -1466,10 +1485,18 @@ onUnmounted(() => {
   background: rgba(var(--v-theme-on-surface), .04);
 }
 .dm-pt__dd > summary::-webkit-details-marker { display: none; }
-.dm-pt__dd > summary::after { content: '▾'; font-size: .6rem; opacity: .7; }
+.dm-pt__dd > summary::after { content: '▾'; font-size: .6rem; opacity: .7; margin-inline-start: auto; flex: 0 0 auto; }
 .dm-pt__dd[open] > summary { background: rgba(var(--v-theme-primary), .16); border-color: rgba(var(--v-theme-primary), .5); color: rgb(var(--v-theme-primary)); }
-.dm-pt__dd-key { opacity: .65; }
-.dm-pt__dd-val { font-weight: 600; }
+.dm-pt__dd-key { opacity: .65; flex: 0 0 auto; white-space: nowrap; }
+.dm-pt__dd-val {
+  font-weight: 600;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: end;
+}
 .dm-pt__dd select {
   font: inherit;
   font-size: .74rem;
