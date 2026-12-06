@@ -101,7 +101,7 @@
         </div>
       </div>
       <!-- ================= PT 站点数据（新增区块，上方内容未改动） ================= -->
-      <div v-if="showTraffic || showSites" class="dm-pt" :class="{ 'is-fill': showSites && !showTraffic }">
+      <div v-if="showTraffic || showSites" class="dm-pt" :class="{ 'is-fill': showSites && !showTraffic, 'is-top': !showDown }">
         <div v-if="showTraffic || showSites" class="dm-pt__head">
           <div class="dm-dash__head-copy">
             <div class="dm-dash__title">下载/上传速度</div>
@@ -1405,6 +1405,10 @@ onUnmounted(() => {
 }
 
 /* ================= PT 站点数据 区块 ================= */
+/* Page 三 tab 模式下（无下载监控区），.dm-pt 是页面顶部第一个区块。
+   .dm-head 的上间距是 6px，这里必须一致，否则流量/站点 tab 会多出 6px。
+   （.dm-tabs 下方已有 14px margin） */
+.dm-pt.is-top { margin-top: 6px; }
 .dm-pt {
   margin-top: var(--dm-gap);
   /* 这条 border-top 就是「顶部分割线」；原来 padding-top 用的是 --dm-gap（约 14px），
