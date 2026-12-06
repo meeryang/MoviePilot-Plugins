@@ -867,21 +867,26 @@ function savePtCache() {
 
 
 
-/* 站点卡片列宽策略：
-   容器能容纳的卡片数 < 卡片总数（即能排两排及以上）→ 固定 150px、尽可能多排；
-   否则（只有一排）→ 拉伸铺满整行。 */
+/* 站点卡片列宽策略（issue 2026120602）：
+   1) 卡片宽度不再固定，一律用 1fr 均分（窗口越窄卡片越宽）；
+   2) 按最小宽度 CARDS_MIN_W 算出「这一行能放几列」；
+   3) 至少 2 列（1080P 下保障）；
+   4) 算出的列数 < 3 时不加列、只把卡片拉宽；≥ 3 时继续增多列数。 */
 const cardsRef = ref(null)
 const cardsWidth = ref(0)
 let cardsRO = null
 const CARDS_MIN_W = 150
 const CARDS_GAP = 10
+const CARDS_MIN_COLS = 2
 const cardsStyle = computed(() => {
   const w = Number(cardsWidth.value) || 0
   const n = Math.max(siteRows.value.length, 1)
-  if (w <= 0) return { gridTemplateColumns: `repeat(auto-fill, ${CARDS_MIN_W}px)` }
-  const perRow = Math.max(1, Math.floor((w + CARDS_GAP) / (CARDS_MIN_W + CARDS_GAP)))
-  if (n <= perRow) return { gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }
-  return { gridTemplateColumns: `repeat(auto-fill, ${CARDS_MIN_W}px)` }
+  if (w <= 0) return { gridTemplateColumns: `repeat(${CARDS_MIN_COLS}, minmax(0, 1fr))` }
+  const fit = Math.floor((w + CARDS_GAP) / (CARDS_MIN_W + CARDS_GAP))
+  // 下限 2 列；上限不超过卡片实际数量（但至少 2）
+  let cols = Math.max(CARDS_MIN_COLS, fit)
+  cols = Math.min(cols, Math.max(n, CARDS_MIN_COLS))
+  return { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }
 })
 
 /* 站点卡片取值：无有效数值统一显示 '/' */
@@ -1423,8 +1428,9 @@ onUnmounted(() => {
 .dm-pt__head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
   margin-block: 6px;
-  padding-block: 6px;
-  border-block-start: 1px solid rgba(var(--v-theme-on-surface), .12);
+  padding-block-start: 6px;
+  padding-block-end: 6px;
+  /* 只保留下方一条分割线：上方与 tabs / 上一区块的线重复，已删除 */
   border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
 }
 .dm-pt__title { font-size: .95rem; font-weight: 700; }
@@ -1745,11 +1751,12 @@ onUnmounted(() => {
 /* ===== 站点数据卡片：弧角矩形，横向不少于两列 ===== */
 .dm-pt__cards {
   display: grid;
-  /* 卡片固定宽度，不随容器拉伸 */
-  grid-template-columns: repeat(auto-fill, 150px);
+  /* 列数由 cardsStyle 动态给出；宽度统一 1fr 均分，不固定像素 */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   align-content: start;
-  justify-content: start;
+  justify-content: stretch;
+  inline-size: 100%;
 }
 .dm-pt__card {
   display: flex; flex-direction: column; gap: 8px;
@@ -1768,19 +1775,21 @@ onUnmounted(() => {
 /* 上传 / 下载两列：内容左对齐不拉伸，列间距 40px */
 .dm-pt__card-grid {
   display: grid;
-  grid-template-columns: max-content max-content;
-  gap: 6px 20px;
-  justify-content: start;
+  /* 原来是 max-content max-content，内容一长就撑破卡片；改成两列均分 + 可收缩 */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  justify-content: stretch;
+  min-inline-size: 0;
 }
 .dm-pt__card-cell { display: flex; flex-direction: column; gap: 1px; min-inline-size: 0; }
-.dm-pt__card-cell > span { font-size: .62rem; color: rgba(var(--v-theme-on-surface), .55); white-space: nowrap; }
-.dm-pt__card-cell > b { font-size: .74rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-pt__card-cell > span { font-size: .62rem; color: rgba(var(--v-theme-on-surface), .55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 100%; }
+.dm-pt__card-cell > b { font-size: .74rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 100%; }
 /* 标题绿/蓝，数值绿/蓝 */
 .dm-pt__card-cell > span.g, .dm-pt__card-cell > b.g { color: #10b981; }
 .dm-pt__card-cell > span.b, .dm-pt__card-cell > b.b { color: #3b82f6; }
 /* 分享率 / 魔力 / 时魔 / 积分 */
-.dm-pt__card-rows { display: flex; flex-direction: column; gap: 3px; font-size: .7rem; color: rgba(var(--v-theme-on-surface), .72); }
-.dm-pt__card-rows b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.dm-pt__card-rows { display: flex; flex-direction: column; gap: 3px; font-size: .7rem; color: rgba(var(--v-theme-on-surface), .72); min-inline-size: 0; overflow: hidden; }
+.dm-pt__card-rows b { font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-pt__card-rows b.is-warn { color: #f59e0b; }   /* 分享率 < 1：橙黄 */
 .dm-pt__card-rows b.is-good { color: #10b981; }   /* 分享率 > 10：绿 */
 .dm-pt__card-rows b.is-plain { color: rgb(var(--v-theme-on-surface)); }  /* 其余：白 */
