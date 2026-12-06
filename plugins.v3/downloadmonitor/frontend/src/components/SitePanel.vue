@@ -102,17 +102,27 @@
       </div>
       <!-- ================= PT 站点数据（新增区块，上方内容未改动） ================= -->
       <div v-if="showTraffic || showSites" class="dm-pt" :class="{ 'is-fill': showSites && !showTraffic, 'is-top': !showDown }">
-        <div v-if="showTraffic || showSites" class="dm-pt__head">
-          <div class="dm-dash__head-copy">
-            <div class="dm-dash__title">下载/上传速度</div>
-            <div class="dm-dash__subtitle">Download / Upload Speed</div>
-          </div>
-          <div class="dm-dash__right">
-            <div class="dm-dash__speed">
-              <span class="dm-dash__spd dl"><b>下载</b><em>DL</em>↓ {{ fmtSpeed(stat.dlspeed) }}</span>
-              <span class="dm-dash__spd ul"><b>上传</b><em>UL</em>↑ {{ fmtSpeed(stat.upspeed) }}</span>
+        <!-- 冻结区：下载/上传 + 搜索栏，随滚动固定在顶部 -->
+        <div class="dm-pt__headbar">
+          <div v-if="showTraffic || showSites" class="dm-pt__head">
+            <div class="dm-dash__head-copy">
+              <div class="dm-dash__title">下载/上传速度</div>
+              <div class="dm-dash__subtitle">Download / Upload Speed</div>
             </div>
-            <span class="dm-dash__updated">Updated {{ siteUpdated || updatedAt || '—' }}</span>
+            <div class="dm-dash__right">
+              <div class="dm-dash__speed">
+                <span class="dm-dash__spd dl"><b>下载</b><em>DL</em>↓ {{ fmtSpeed(stat.dlspeed) }}</span>
+                <span class="dm-dash__spd ul"><b>上传</b><em>UL</em>↑ {{ fmtSpeed(stat.upspeed) }}</span>
+              </div>
+              <span class="dm-dash__updated">Updated {{ siteUpdated || updatedAt || '—' }}</span>
+            </div>
+          </div>
+          <!-- 站点数据：搜索栏（与下载/上传一起冻结） -->
+          <div v-if="showSites" class="dm-pt__search">
+            <input v-model="siteQuery" type="search" class="dm-pt__search-input"
+                   placeholder="搜索站点名称…" />
+            <span class="dm-pt__search-count">{{ siteRowsFiltered.length }} / {{ siteRows.length }}</span>
+            <button v-if="siteQuery" type="button" class="dm-pt__search-clear" @click="siteQuery = ''">清除</button>
           </div>
         </div>
 
@@ -291,8 +301,8 @@
         </div>
 
         <!-- ④ 站点数据：弧角卡片，横向两列起（窄屏回落单列） -->
-        <div v-if="showSites" ref="cardsRef" class="dm-pt__cards" :style="cardsStyle">
-          <div v-for="s in siteRows" :key="s.domain" class="dm-pt__card" :title="s.domain">
+        <div v-if="showSites" ref="cardsRef" class="dm-pt__cards">
+          <div v-for="s in siteRowsFiltered" :key="s.domain" class="dm-pt__card" :title="s.domain">
             <!-- 站点名：加粗，圆点与图表配色同源 -->
             <div class="dm-pt__card-head">
               <i :style="{ background: dlColor(s.name) }" />
@@ -649,6 +659,18 @@ const siteErr = ref('')
 const siteUpdated = ref(ptCache?.updated || '')
 const siteSummary = ref(ptCache?.summary || {})
 const siteRows = ref(ptCache?.sites || [])
+/* 站点搜索：按站点名过滤卡片（搜索栏冻结在下载/上传下方） */
+const siteQuery = ref('')
+const siteRowsFiltered = computed(() => {
+  const q = String(siteQuery.value || '').trim().toLowerCase()
+  const rows = siteRows.value || []
+  if (!q) return rows
+  return rows.filter((r) => {
+    const name = String((r && r.name) || '').toLowerCase()
+    const dom = String((r && r.domain) || '').toLowerCase()
+    return name.includes(q) || dom.includes(q)
+  })
+})
 const weekRaw = ref(ptCache?.weekRaw || ptCache?.week || { days: [], sites: [] })   // 原始序列（未经筛选）
 const seedRaw = ref(ptCache?.seedScatter || [])                                        // 做种散点（按站点）
 const historyRaw = ref(ptCache?.history || { days: [], up: [], down: [], sites: [] })  // 历史流量（按站点）
@@ -1761,12 +1783,42 @@ onUnmounted(() => {
 /* ===== 站点数据卡片：弧角矩形，横向不少于两列 ===== */
 .dm-pt__cards {
   display: grid;
-  /* 列数由 cardsStyle 动态给出；宽度统一 1fr 均分，不固定像素 */
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* 纯 CSS 自适应：容器越宽列数越多，卡片宽度随 1fr 均分（不固定像素、不限 2 列） */
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
   align-content: start;
   justify-content: stretch;
   inline-size: 100%;
+}
+
+/* 冻结区：下载/上传 + 搜索栏，粘在滚动容器顶部 */
+.dm-pt__headbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 25;
+  background: rgb(var(--v-theme-surface));
+}
+/* 站点搜索栏 */
+.dm-pt__search {
+  display: flex; align-items: center; gap: 8px;
+  padding-block: 6px 4px;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
+}
+.dm-pt__search-input {
+  flex: 1 1 auto; min-inline-size: 0;
+  font: inherit; font-size: .76rem;
+  padding: 5px 10px; border-radius: 999px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .22);
+  background: rgba(var(--v-theme-on-surface), .04);
+  color: inherit;
+}
+.dm-pt__search-input:focus { outline: none; border-color: rgba(var(--v-theme-primary), .5); }
+.dm-pt__search-count { flex: 0 0 auto; font-size: .7rem; opacity: .6; font-variant-numeric: tabular-nums; }
+.dm-pt__search-clear {
+  flex: 0 0 auto; font: inherit; font-size: .7rem; cursor: pointer;
+  padding: 4px 10px; border-radius: 999px; color: inherit;
+  border: 1px solid rgba(var(--v-theme-on-surface), .22);
+  background: rgba(var(--v-theme-on-surface), .04);
 }
 .dm-pt__card {
   display: flex; flex-direction: column; gap: 8px;
