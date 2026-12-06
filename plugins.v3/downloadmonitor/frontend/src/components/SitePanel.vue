@@ -1427,10 +1427,12 @@ onUnmounted(() => {
 .dm-panel > .dm-dash__surface { flex: 1 1 auto; min-block-size: 0; overflow: visible; }
 .dm-pt__head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
-  margin-block: 6px;
-  padding-block-start: 6px;
+  /* 上方那条线来自 tags/上一区块，此处不再自带 padding，否则线与标题之间空出 12px。
+     间距对齐「下载监控」标题：线 → 标题 = 6px。 */
+  margin-block-start: 6px;
+  margin-block-end: 6px;
+  padding-block-start: 0;
   padding-block-end: 6px;
-  /* 只保留下方一条分割线：上方与 tabs / 上一区块的线重复，已删除 */
   border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
 }
 .dm-pt__title { font-size: .95rem; font-weight: 700; }
