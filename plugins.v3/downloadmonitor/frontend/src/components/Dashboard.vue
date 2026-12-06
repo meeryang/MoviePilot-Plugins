@@ -1407,7 +1407,9 @@ onUnmounted(() => {
 /* ================= PT 站点数据 区块 ================= */
 .dm-pt {
   margin-top: var(--dm-gap);
-  padding-top: var(--dm-gap);
+  /* 这条 border-top 就是「顶部分割线」；原来 padding-top 用的是 --dm-gap（约 14px），
+     叠加 head 的 margin 后线到标题空隙过大。归零后贴近 head，与下载监控一致。 */
+  padding-top: 0;
   border-top: 1px solid var(--dm-line);
   flex: 0 0 auto;
 }
@@ -1460,6 +1462,8 @@ onUnmounted(() => {
   justify-content: center;
   gap: 8px;
   margin-block-start: 6px;
+  /* 需求：筛选框左右各留空 40px |留空40px|站点|TOP|日期|留空40px| */
+  padding-inline: 40px;
   padding-block: 6px 2px;
   border-block-start: 1px solid rgba(var(--v-theme-on-surface), .14);
   background: rgb(var(--v-theme-surface));
