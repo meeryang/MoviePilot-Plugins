@@ -301,7 +301,7 @@
         </div>
 
         <!-- ④ 站点数据：弧角卡片，横向两列起（窄屏回落单列） -->
-        <div v-if="showSites" ref="cardsRef" class="dm-pt__cards">
+        <div v-if="showSites" class="dm-pt__cards">
           <div v-for="s in siteRowsFiltered" :key="s.domain" class="dm-pt__card" :title="s.domain">
             <!-- 站点名：加粗，圆点与图表配色同源 -->
             <div class="dm-pt__card-head">
@@ -889,27 +889,6 @@ function savePtCache() {
 
 
 
-/* 站点卡片列宽策略（issue 2026120602）：
-   1) 卡片宽度不再固定，一律用 1fr 均分（窗口越窄卡片越宽）；
-   2) 按最小宽度 CARDS_MIN_W 算出「这一行能放几列」；
-   3) 至少 2 列（1080P 下保障）；
-   4) 算出的列数 < 3 时不加列、只把卡片拉宽；≥ 3 时继续增多列数。 */
-const cardsRef = ref(null)
-const cardsWidth = ref(0)
-let cardsRO = null
-const CARDS_MIN_W = 150
-const CARDS_GAP = 10
-const CARDS_MIN_COLS = 2
-const cardsStyle = computed(() => {
-  const w = Number(cardsWidth.value) || 0
-  const n = Math.max(siteRows.value.length, 1)
-  if (w <= 0) return { gridTemplateColumns: `repeat(${CARDS_MIN_COLS}, minmax(0, 1fr))` }
-  const fit = Math.floor((w + CARDS_GAP) / (CARDS_MIN_W + CARDS_GAP))
-  // 下限 2 列；上限不超过卡片实际数量（但至少 2）
-  let cols = Math.max(CARDS_MIN_COLS, fit)
-  cols = Math.min(cols, Math.max(n, CARDS_MIN_COLS))
-  return { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }
-})
 
 /* 站点卡片取值：无有效数值统一显示 '/' */
 function valSize(v) {
@@ -1232,16 +1211,7 @@ async function loadEnhance() {
 
 onMounted(() => {
   document.addEventListener('click', closeDropdowns)
-  nextTick(() => {
-    if (cardsRef.value && typeof ResizeObserver !== 'undefined') {
-      cardsRO = new ResizeObserver((entries) => {
-        cardsWidth.value = entries[0]?.contentRect?.width || 0
-      })
-      cardsRO.observe(cardsRef.value)
-    }
-  })
 })
-onUnmounted(() => { if (cardsRO) { cardsRO.disconnect(); cardsRO = null } })
 onUnmounted(() => { document.removeEventListener('click', closeDropdowns) })
 
 onMounted(async () => {
