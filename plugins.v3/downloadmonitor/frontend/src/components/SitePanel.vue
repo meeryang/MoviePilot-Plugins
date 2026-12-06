@@ -1440,9 +1440,13 @@ onUnmounted(() => {
   flex: 0 0 auto;
 }
 /* 站点数据单板块：整块 + 明细表撑满外框 */
-.dm-pt.is-fill { flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; }
-.dm-pt.is-fill .dm-pt__table { flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; }
-.dm-pt.is-fill .dm-pt__tbody { block-size: auto; flex: 1 1 auto; min-block-size: 160px; }
+/* 站点数据单板块：整块按内容自然增高（不再 flex 拉伸）。
+   原因：sticky 的粘住范围受父容器高度限制——父容器若被 flex 压成「一屏高」，
+   头部滚动一小段（约半屏）就会顶到父容器底边、停止跟随。
+   改成 0 0 auto 后 .dm-pt 高度 = 全部内容高度，sticky 可全程冻结。 */
+.dm-pt.is-fill { flex: 0 0 auto; display: flex; flex-direction: column; min-block-size: 0; }
+.dm-pt.is-fill .dm-pt__table { flex: 0 0 auto; display: flex; flex-direction: column; min-block-size: 0; }
+.dm-pt.is-fill .dm-pt__tbody { block-size: auto; flex: 0 0 auto; min-block-size: 160px; }
 /* 三板块统一高度容器：纵向 flex，便于内部撑满 */
 /* 三板块容器：高度由仪表盘外框（rows=20）决定，内容超出在内部滚动 */
 .dm-panel {
