@@ -173,7 +173,7 @@
   "JavDBScraper": {
     "name": "JavDB刮削",
     "description": "按番号从 JavDB 补全已下载影片的封面与元数据（标题/日期/评分）。支持完全覆盖 / 仅更新封面 / 补充缺失三种模式，可自定义定时、刮削目录、排除目录、请求间隔与通知。",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "author": "虾虾",
     "level": 1,
     "history": {
@@ -184,7 +184,8 @@
       "v1.2.1": "常规设置第二排顺序调整为：立即运行一次 / 使用代理 / 代理地址",
       "v1.2.3": "修复探索页封面不显示：把 jdbstatic.com / javdb.com 加入 MP 图片安全白名单；探索源改用装饰器注册",
       "v1.2.5": "新增封面代理接口，解决图床被地区封锁/防盗链导致探索页封面空白；poster 指向代理并携带 apikey",
-      "v1.3.0": "新增封面缓存：可自定义缓存路径，探索页封面首次回源后落盘，二次打开优先读本地缓存（X-Cache HIT/MISS）"
+      "v1.3.0": "新增封面缓存：可自定义缓存路径，探索页封面首次回源后落盘，二次打开优先读本地缓存（X-Cache HIT/MISS）",
+      "v1.3.1": "缓存路径改为下拉选择（可读取系统已有目录，也可手填），与刮削目录一致"
     },
     "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/scraper.png",
     "repo_url": "https://github.com/meeryang/MoviePilot-Plugins"

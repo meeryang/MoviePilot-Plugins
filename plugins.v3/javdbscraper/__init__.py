@@ -30,7 +30,7 @@ class JavDBScraper(_PluginBase):
     plugin_name = "JavDB刮削"
     plugin_desc = "按番号从 JavDB 补全已下载影片的封面与元数据，支持三种写入模式、自定义定时与通知。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/scraper.png"
-    plugin_version = "1.3.0"
+    plugin_version = "1.3.1"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang"
     plugin_config_prefix = "javdbscraper_"
@@ -730,13 +730,17 @@ class JavDBScraper(_PluginBase):
             props.update(extra)
             return col("VTextField", props)
 
-        def cb(model: str, label: str, hint: str) -> dict:
-            return col("VCombobox", {
+        def cb(model: str, label: str, hint: str, multiple: bool = True) -> dict:
+            """目录下拉框：既可从系统已有目录选，也可手输路径。multiple=False 时为单选。"""
+            props = {
                 "model": model, "label": label, "items": dir_opts,
-                "multiple": True, "chips": True, "closableChips": True,
-                "clearable": True, "density": "compact", "variant": "outlined",
+                "multiple": multiple, "clearable": True,
+                "density": "compact", "variant": "outlined",
                 "hint": hint, "persistent-hint": True,
-            })
+            }
+            if multiple:
+                props.update({"chips": True, "closableChips": True})
+            return col("VCombobox", props)
 
         return [
             {
@@ -788,9 +792,8 @@ class JavDBScraper(_PluginBase):
                     ),
                     row(
                         sw("cache_enabled", "缓存封面", "探索页封面存到本地，二次打开直接读缓存"),
-                        tf("cache_path", "缓存路径",
-                           placeholder="/config/plugins/javdbscraper/covers",
-                           clearable=True, hint="留空使用默认路径"),
+                        cb("cache_path", "缓存路径",
+                           "下拉选择系统已有目录，也可直接输入容器内路径；留空用默认", multiple=False),
                         {
                             "component": "VCol",
                             "props": {"cols": 12, "md": 4},
