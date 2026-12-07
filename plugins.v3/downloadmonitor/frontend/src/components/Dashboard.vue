@@ -107,7 +107,7 @@
         <div class="dm-stats__cards">
           <div v-for="c in statCards" :key="c.label" class="dm-stats__card">
             <span class="dm-stats__label">{{ c.label }}</span>
-            <b class="dm-stats__value">{{ c.value }}</b>
+            <b class="dm-stats__value" :class="c.tone ? 'is-' + c.tone : ''">{{ c.value }}</b>
           </div>
         </div>
 
@@ -1035,14 +1035,16 @@ const historyDaysAll = computed(() => historyRaw.value?.days || [])
 const statCards = computed(() => {
   const s = siteSummary.value || {}
   return [
-    { label: '上传总量', value: fmtSize(s.up) },
-    { label: '下载总量', value: fmtSize(s.down) },
-    { label: '今日上传', value: fmtSize(s.today_up) },
-    { label: '今日下载', value: fmtSize(s.today_down) },
-    { label: '总做种数', value: s.seeding == null ? '—' : fmtNum(s.seeding) },
-    { label: '总做种体积', value: fmtSize(s.seeding_size) },
-    { label: '站点数量', value: s.sites == null ? '—' : fmtNum(s.sites) },
-    { label: '平均分享率', value: s.ratio == null ? '—' : Number(s.ratio).toFixed(2) },
+    // 第一行：上传总量 / 下载总量 / 今日上传 / 今日下载
+    { label: '上传总量', value: fmtSize(s.up), tone: 'up' },
+    { label: '下载总量', value: fmtSize(s.down), tone: 'down' },
+    { label: '今日上传', value: fmtSize(s.today_up), tone: 'up' },
+    { label: '今日下载', value: fmtSize(s.today_down), tone: 'down' },
+    // 第二行：做种数量 / 做种体积 / 平均分享率 / 站点数量
+    { label: '做种数量', value: s.seeding == null ? '—' : fmtNum(s.seeding), tone: '' },
+    { label: '做种体积', value: fmtSize(s.seeding_size), tone: '' },
+    { label: '平均分享率', value: s.ratio == null ? '—' : Number(s.ratio).toFixed(2), tone: '' },
+    { label: '站点数量', value: s.sites == null ? '—' : fmtNum(s.sites), tone: '' },
   ]
 })
 
@@ -1724,7 +1726,8 @@ onUnmounted(() => {
   margin-block-end: 6px;
   padding-block-start: 0;
   padding-block-end: 6px;
-  border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
+  /* 标题下方不再画分割线（原先残留一条横线） */
+  border-block-end: 0;
 }
 .dm-pt__title { font-size: .95rem; font-weight: 700; }
 .dm-pt__updated { color: rgba(var(--v-theme-on-surface), .6); font-size: .72rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -2226,7 +2229,7 @@ onUnmounted(() => {
 .dm-pt__legend i { width: 8px; height: 3px; border-radius: 2px; display: inline-block; margin-left: 6px; }
 /* ---------- 数据统计板块 ---------- */
 .dm-stats { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; min-width: 0; flex: 0 0 auto; }
-.dm-stats__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.dm-stats__cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, auto); gap: 8px; }
 .dm-stats__card {
   display: flex; flex-direction: column; gap: 1px; min-inline-size: 0;
   border: 1px solid var(--dm-line); border-radius: 10px; padding: 7px 10px;
@@ -2234,6 +2237,9 @@ onUnmounted(() => {
 }
 .dm-stats__label { font-size: .7rem; color: rgb(var(--v-theme-on-surface), .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dm-stats__value { font-size: .95rem; font-weight: 750; line-height: 1.3; overflow-wrap: anywhere; }
+/* 上传蓝 / 下载绿 */
+.dm-stats__value.is-up { color: #3b82f6; }
+.dm-stats__value.is-down { color: #10b981; }
 
 /* 日期条：横向滚动，左侧恒为最新 */
 .dm-stats__dates {
