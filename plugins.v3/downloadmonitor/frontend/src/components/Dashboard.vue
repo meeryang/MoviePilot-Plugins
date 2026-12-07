@@ -107,7 +107,10 @@
         <div class="dm-stats__cards">
           <div v-for="c in statCards" :key="c.label" class="dm-stats__card">
             <span class="dm-stats__label">{{ c.label }}</span>
-            <b class="dm-stats__value" :class="c.tone ? 'is-' + c.tone : ''">{{ c.value }}</b>
+            <span class="dm-stats__valwrap">
+              <b class="dm-stats__value" :class="c.tone ? 'is-' + c.tone : ''">{{ c.num }}</b>
+              <span v-if="c.unit" class="dm-stats__unit">{{ c.unit }}</span>
+            </span>
           </div>
         </div>
 
@@ -1032,9 +1035,17 @@ function fullDate(md) {
 const historyDaysAll = computed(() => historyRaw.value?.days || [])
 
 /* 8 个指标：由「流量分布」迁移过来 */
+/* 把 "503.34 GB" 拆成 { num:'503.34', unit:'GB' }；无单位时 unit 为空 */
+function splitUnit(raw) {
+  const txt = String(raw == null ? '' : raw).trim()
+  if (!txt) return { num: '—', unit: '' }
+  const m = txt.match(/^(-?[\d.]+)\s*(.*)$/)
+  if (!m) return { num: txt, unit: '' }
+  return { num: m[1], unit: (m[2] || '').trim() }
+}
 const statCards = computed(() => {
   const s = siteSummary.value || {}
-  return [
+  const items = [
     // 第一行：上传总量 / 下载总量 / 今日上传 / 今日下载
     { label: '上传总量', value: fmtSize(s.up), tone: 'up' },
     { label: '下载总量', value: fmtSize(s.down), tone: 'down' },
@@ -1044,8 +1055,12 @@ const statCards = computed(() => {
     { label: '做种数量', value: s.seeding == null ? '—' : fmtNum(s.seeding), tone: '' },
     { label: '做种体积', value: fmtSize(s.seeding_size), tone: '' },
     { label: '平均分享率', value: s.ratio == null ? '—' : Number(s.ratio).toFixed(2), tone: '' },
-    { label: '站点数量', value: s.sites == null ? '—' : fmtNum(s.sites), tone: '' },
+    { label: '站点数量', value: s.sites == null ? '—' : String(Math.round(Number(s.sites))), tone: '' },
   ]
+  return items.map((it) => {
+    const { num, unit } = splitUnit(it.value)
+    return { ...it, num, unit }
+  })
 })
 
 /* 日期条：日=逐天（新→旧）；周=每 7 天一段；月=逐月。左侧恒为最新 */
@@ -2231,12 +2246,18 @@ onUnmounted(() => {
 .dm-stats { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; min-width: 0; flex: 0 0 auto; }
 .dm-stats__cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, auto); gap: 8px; }
 .dm-stats__card {
-  display: flex; flex-direction: column; gap: 1px; min-inline-size: 0;
-  border: 1px solid var(--dm-line); border-radius: 10px; padding: 7px 10px;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  gap: 0; min-inline-size: 0; text-align: center;
+  /* 8 个方框高度宽度统一 */
+  min-block-size: 66px; block-size: 100%;
+  border: 1px solid var(--dm-line); border-radius: 10px; padding: 7px 8px;
   background: rgb(var(--v-theme-surface));
 }
-.dm-stats__label { font-size: .7rem; color: rgb(var(--v-theme-on-surface), .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dm-stats__value { font-size: .95rem; font-weight: 750; line-height: 1.3; overflow-wrap: anywhere; }
+.dm-stats__label { flex: 0 0 auto; font-size: .7rem; color: rgb(var(--v-theme-on-surface), .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 100%; }
+/* 数值 + 单位：占满标题之外的剩余空间，无单位时数值垂直居中 */
+.dm-stats__valwrap { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-block-size: 0; }
+.dm-stats__value { font-size: .86rem; font-weight: 750; line-height: 1.2; overflow-wrap: anywhere; }
+.dm-stats__unit { font-size: .64rem; line-height: 1.1; color: rgb(var(--v-theme-on-surface), .55); }
 /* 上传蓝 / 下载绿 */
 .dm-stats__value.is-up { color: #3b82f6; }
 .dm-stats__value.is-down { color: #10b981; }
