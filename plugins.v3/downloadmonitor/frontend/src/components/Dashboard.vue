@@ -1181,6 +1181,34 @@ const statChartTitle = computed(() => {
   return `${who}·${unit}流量`
 })
 
+/* 周期明细表：累计数据 / 周期增量 / 分享率 / 魔力 / 做种数 / 做种体积 */
+function statDeltaAt(arr, start, end) {
+  if (!arr || !arr.length) return 0
+  const cur = Number(arr[end]) || 0
+  // 周期首日没有前值，用周期内第一天的值做基准，避免把历史累计当增量
+  const base = start > 0 ? (Number(arr[start - 1]) || 0) : (Number(arr[0]) || 0)
+  return Math.max(0, cur - base)
+}
+const statDetail = computed(() => {
+  const raw = historyRaw.value || {}
+  const { start, end } = statRange.value
+  let rows = siteRows.value || []
+  if (statSelSite.value !== null) rows = rows.filter(r => r.name === statSelSite.value)
+  return rows.map(r => {
+    const hist = (raw.sites || []).find(x => x.name === r.name)
+    return {
+      name: r.name,
+      total: Number(r.up) || 0,
+      incUp: hist ? statDeltaAt(hist.up, start, end) : 0,
+      incDown: hist ? statDeltaAt(hist.down, start, end) : 0,
+      ratio: r.ratio,
+      bonus: r.bonus,
+      seeding: r.seeding,
+      seedingSize: r.seeding_size,
+    }
+  }).sort((a, b) => b.total - a.total)
+})
+
 /* 粒度/周期/站点变化时，日模式拉取小时数据 */
 watch([statGran, statSelIdx, statSelSite, statPeriods], () => {
   if (statGran.value === 'day' && statCur.value) {
@@ -2174,7 +2202,7 @@ onUnmounted(() => {
 .dm-pt__legend { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; font-size: 10px; opacity: .7; }
 .dm-pt__legend i { width: 8px; height: 3px; border-radius: 2px; display: inline-block; margin-left: 6px; }
 /* ---------- 数据统计板块 ---------- */
-.dm-stats { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; min-width: 0; flex: 0 0 auto; block-size: auto; min-block-size: 460px; }
+.dm-stats { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; min-width: 0; flex: 0 0 auto; }
 .dm-stats__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 .dm-stats__card {
   display: flex; flex-direction: column; gap: 1px; min-inline-size: 0;
