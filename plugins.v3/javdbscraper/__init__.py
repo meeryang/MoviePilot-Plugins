@@ -1,3 +1,4 @@
+import hashlib
 import re
 import time
 from urllib.parse import quote
@@ -29,7 +30,7 @@ class JavDBScraper(_PluginBase):
     plugin_name = "JavDB刮削"
     plugin_desc = "按番号从 JavDB 补全已下载影片的封面与元数据，支持三种写入模式、自定义定时与通知。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/scraper.png"
-    plugin_version = "1.2.5"
+    plugin_version = "1.3.0"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang"
     plugin_config_prefix = "javdbscraper_"
@@ -76,6 +77,8 @@ class JavDBScraper(_PluginBase):
     _interval: float = 2.0
     _proxy: bool = False
     _proxy_url: str = ""
+    _cache_enabled: bool = True
+    _cache_path: str = ""
     _discover_enabled: bool = True
     _scheduler: Optional[BackgroundScheduler] = None
     _event: Event = Event()
@@ -99,6 +102,8 @@ class JavDBScraper(_PluginBase):
                 self._interval = 2.0
             self._proxy = bool(config.get("proxy"))
             self._proxy_url = (config.get("proxy_url") or "").strip()
+            self._cache_enabled = bool(config.get("cache_enabled", True))
+            self._cache_path = (config.get("cache_path") or "").strip()
             self._discover_enabled = bool(config.get("discover_enabled", True))
 
         # 封面域名加入 MP 图片安全白名单，否则前端图片代理会拦截、封面显示不出来
@@ -129,6 +134,26 @@ class JavDBScraper(_PluginBase):
         if isinstance(value, (list, tuple)):
             return [str(v).strip() for v in value if str(v).strip()]
         return [ln.strip() for ln in str(value or "").splitlines() if ln.strip()]
+
+    def _cache_dir(self) -> Path:
+        """封面缓存目录；未指定时落在插件数据目录下。"""
+        if self._cache_path:
+            return Path(self._cache_path)
+        base = getattr(settings, "PLUGIN_DATA_PATH", "/config/plugins") or "/config/plugins"
+        return Path(base) / "javdbscraper" / "covers"
+
+    def _cache_file(self, url: str) -> Optional[Path]:
+        """由封面地址推导缓存文件名（md5 前两位分目录，避免单目录堆积）。"""
+        if not url:
+            return None
+        digest = hashlib.md5(url.encode("utf-8")).hexdigest()
+        low = url.lower()
+        ext = ".jpg"
+        for cand in (".png", ".webp", ".jpeg", ".jpg"):
+            if cand in low:
+                ext = cand
+                break
+        return self._cache_dir() / digest[:2] / f"{digest}{ext}"
 
     def _proxies(self):
         """构造 requests 的 proxies 参数：优先手工填写的代理地址。"""
@@ -192,6 +217,8 @@ class JavDBScraper(_PluginBase):
             "interval": self._interval,
             "proxy": self._proxy,
             "proxy_url": self._proxy_url,
+            "cache_enabled": self._cache_enabled,
+            "cache_path": self._cache_path,
             "discover_enabled": self._discover_enabled,
         })
 
@@ -237,6 +264,20 @@ class JavDBScraper(_PluginBase):
         if not any(host == d or host.endswith("." + d) for d in ("jdbstatic.com", "javdb.com")):
             logger.warn(f"【JavDB刮削】封面代理拒绝非白名单域名：{host}")
             return FastResponse(status_code=403)
+        # ① 优先读本地缓存（探索页二次打开不再走网络）
+        cache_file = self._cache_file(raw) if self._cache_enabled else None
+        if cache_file and cache_file.exists():
+            try:
+                if cache_file.stat().st_size > 1024:
+                    return FastResponse(
+                        content=cache_file.read_bytes(),
+                        media_type="image/jpeg",
+                        headers={"Cache-Control": "public, max-age=604800", "X-Cache": "HIT"},
+                    )
+            except OSError as err:
+                logger.warn(f"【JavDB刮削】缓存读取失败：{err}")
+
+        # ② 未命中则回源拉取
         try:
             res = RequestUtils(
                 headers={
@@ -250,10 +291,18 @@ class JavDBScraper(_PluginBase):
             if not res or res.status_code != 200 or not res.content:
                 logger.warn(f"【JavDB刮削】封面代理拉取失败：{raw}")
                 return FastResponse(status_code=502)
+            media_type = res.headers.get("Content-Type", "image/jpeg")
+            # ③ 落盘缓存
+            if cache_file and len(res.content) > 1024:
+                try:
+                    cache_file.parent.mkdir(parents=True, exist_ok=True)
+                    cache_file.write_bytes(res.content)
+                except OSError as err:
+                    logger.warn(f"【JavDB刮削】缓存写入失败：{err}")
             return FastResponse(
                 content=res.content,
-                media_type=res.headers.get("Content-Type", "image/jpeg"),
-                headers={"Cache-Control": "public, max-age=604800"},
+                media_type=media_type,
+                headers={"Cache-Control": "public, max-age=604800", "X-Cache": "MISS"},
             )
         except Exception as err:
             logger.error(f"【JavDB刮削】封面代理异常：{err}")
@@ -737,6 +786,17 @@ class JavDBScraper(_PluginBase):
                             "content": [],
                         },
                     ),
+                    row(
+                        sw("cache_enabled", "缓存封面", "探索页封面存到本地，二次打开直接读缓存"),
+                        tf("cache_path", "缓存路径",
+                           placeholder="/config/plugins/javdbscraper/covers",
+                           clearable=True, hint="留空使用默认路径"),
+                        {
+                            "component": "VCol",
+                            "props": {"cols": 12, "md": 4},
+                            "content": [],
+                        },
+                    ),
 
                     row({
                         "component": "VCol",
@@ -767,6 +827,8 @@ class JavDBScraper(_PluginBase):
             "interval": 2,
             "proxy": False,
             "proxy_url": "",
+            "cache_enabled": True,
+            "cache_path": "",
             "discover_enabled": True,
         }
 
