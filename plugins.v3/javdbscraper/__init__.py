@@ -29,7 +29,7 @@ class JavDBScraper(_PluginBase):
     plugin_name = "JavDB刮削"
     plugin_desc = "按番号从 JavDB 补全已下载影片的封面与元数据，支持三种写入模式、自定义定时与通知。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/scraper.png"
-    plugin_version = "1.1.1"
+    plugin_version = "1.2.0"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang"
     plugin_config_prefix = "javdbscraper_"
@@ -592,216 +592,116 @@ class JavDBScraper(_PluginBase):
             logger.error(f"【JavDB刮削】停止调度器异常：{err}")
 
     def get_form(self) -> Tuple[List[dict], Dict[str, Any]]:
-        """配置表单。"""
-        # 目录候选：每次渲染时扫描容器内实际存在的目录，供下拉选择
+        """配置表单：常规设置 / 订阅模式 / 路径目录 三段式。"""
         dir_items = self._dir_candidates()
+        dir_opts = [{"title": d, "value": d} for d in dir_items]
+
+        def group(title: str) -> dict:
+            """小节标题。"""
+            return {
+                "component": "VRow",
+                "content": [{
+                    "component": "VCol",
+                    "props": {"cols": 12},
+                    "content": [{
+                        "component": "VAlert",
+                        "props": {"type": "info", "variant": "tonal", "density": "compact", "border": "start"},
+                        "content": [{"component": "div", "text": title}],
+                    }],
+                }],
+            }
+
+        def row(*cols: dict) -> dict:
+            return {"component": "VRow", "content": list(cols)}
+
+        def col(component: str, props: dict) -> dict:
+            return {
+                "component": "VCol",
+                "props": {"cols": 12, "md": 4},
+                "content": [{"component": component, "props": props}],
+            }
+
+        def sw(model: str, label: str, hint: str) -> dict:
+            return col("VSwitch", {
+                "model": model, "label": label, "hint": hint, "persistent-hint": True,
+            })
+
+        def tf(model: str, label: str, **extra) -> dict:
+            props = {"model": model, "label": label, "density": "compact",
+                     "persistent-hint": True, "hideDetails": False}
+            props.update(extra)
+            return col("VTextField", props)
+
+        def cb(model: str, label: str, hint: str) -> dict:
+            return col("VCombobox", {
+                "model": model, "label": label, "items": dir_opts,
+                "multiple": True, "chips": True, "closableChips": True,
+                "clearable": True, "density": "compact", "variant": "outlined",
+                "hint": hint, "persistent-hint": True,
+            })
+
         return [
             {
                 "component": "VForm",
                 "content": [
-                    {
-                        "component": "VRow",
-                        "content": [
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 2},
-                                "content": [{
-                                    "component": "VSwitch",
-                                    "props": {
-                                        "model": "enabled", "label": "启用插件",
-                                        "hint": "开启后按下方定时规则自动刮削",
-                                        "persistent-hint": True,
-                                    },
-                                }],
-                            },
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 2},
-                                "content": [{
-                                    "component": "VSwitch",
-                                    "props": {"model": "notify", "label": "发送通知",
-                                              "hint": "任务完成后推送结果", "persistent-hint": True},
-                                }],
-                            },
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 2},
-                                "content": [{
-                                    "component": "VSwitch",
-                                    "props": {"model": "onlyonce", "label": "立即运行一次",
-                                              "hint": "保存后约 3 秒开始执行一轮", "persistent-hint": True},
-                                }],
-                            },
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 3},
-                                "content": [{
-                                    "component": "VSwitch",
-                                    "props": {"model": "proxy", "label": "使用代理",
-                                              "hint": "JavDB 直连不通时开启", "persistent-hint": True},
-                                }],
-                            },
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 3},
-                                "content": [{
-                                    "component": "VTextField",
-                                    "props": {
-                                        "model": "proxy_url",
-                                        "label": "代理地址",
-                                        "placeholder": "http://192.168.31.18:7890",
-                                        "clearable": True,
-                                        "density": "compact",
-                                        "hideDetails": False,
-                                        "hint": "填了优先用此地址",
-                                        "persistent-hint": True,
-                                    },
-                                }],
-                            },
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 3},
-                                "content": [{
-                                    "component": "VSwitch",
-                                    "props": {"model": "discover_enabled", "label": "探索页数据源",
-                                              "hint": "在首页「探索」增加 JAVDB 标签页", "persistent-hint": True},
-                                }],
-                            },
-                        ],
-                    },
-                    {
-                        "component": "VRow",
-                        "content": [
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 4},
-                                "content": [{
-                                    "component": "VSelect",
-                                    "props": {
-                                        "model": "mode", "label": "写入模式",
-                                        "items": [
-                                            {"title": "完全覆盖（覆盖现有图片与元数据）", "value": "overwrite"},
-                                            {"title": "仅更新封面（只换图片，不动元数据）", "value": "cover"},
-                                            {"title": "补充模式（只补缺失，不改已有）", "value": "fill"},
-                                        ],
-                                        "hint": "建议先用「补充模式」试跑", "persistent-hint": True,
-                                    },
-                                }],
-                            },
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 4},
-                                "content": [{
-                                    "component": "VTextField",
-                                    "props": {
-                                        "model": "cron", "label": "定时表达式（Cron）",
-                                        "placeholder": "0 3 * * *",
-                                        "hint": "默认每天 03:00", "persistent-hint": True,
-                                    },
-                                }],
-                            },
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 4},
-                                "content": [{
-                                    "component": "VTextField",
-                                    "props": {
-                                        "model": "javdb_host", "label": "JavDB 地址",
-                                        "placeholder": "https://javdb.com",
-                                        "hint": "镜像站可换", "persistent-hint": True,
-                                    },
-                                }],
-                            },
-                        ],
-                    },
-                    {
-                        "component": "VRow",
-                        "content": [
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 6},
-                                "content": [{
-                                    "component": "VCombobox",
-                                    "props": {
-                                        "model": "scraper_paths", "label": "刮削目录",
-                                        "items": [{"title": d, "value": d} for d in dir_items],
-                                        "multiple": True, "chips": True, "closableChips": True,
-                                        "clearable": True, "density": "compact",
-                                        "hint": "下拉选择系统已有目录，也可直接输入容器内路径后回车",
-                                        "persistent-hint": True,
-                                    },
-                                }],
-                            },
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 6},
-                                "content": [{
-                                    "component": "VCombobox",
-                                    "props": {
-                                        "model": "exclude_paths", "label": "排除目录",
-                                        "items": [{"title": d, "value": d} for d in dir_items],
-                                        "multiple": True, "chips": True, "closableChips": True,
-                                        "clearable": True, "density": "compact",
-                                        "hint": "下拉选择或手填，命中任意一项即跳过",
-                                        "persistent-hint": True,
-                                    },
-                                }],
-                            },
-                        ],
-                    },
-                    {
-                        "component": "VRow",
-                        "content": [
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 3},
-                                "content": [{
-                                    "component": "VSwitch",
-                                    "props": {"model": "write_nfo", "label": "写入 NFO", "persistent-hint": True,
-                                              "hint": "生成 Jellyfin/Emby 识别的 .nfo"},
-                                }],
-                            },
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 3},
-                                "content": [{
-                                    "component": "VSwitch",
-                                    "props": {"model": "download_cover", "label": "下载封面",
-                                              "hint": "保存为 <文件名>-poster.jpg", "persistent-hint": True},
-                                }],
-                            },
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 3},
-                                "content": [{
-                                    "component": "VTextField",
-                                    "props": {"model": "interval", "label": "请求间隔（秒）",
-                                              "type": "number", "placeholder": "2",
-                                              "hint": "过小易触发反爬", "persistent-hint": True},
-                                }],
-                            },
-                        ],
-                    },
-                    {
-                        "component": "VRow",
-                        "content": [{
+                    group("常规设置"),
+                    row(
+                        sw("enabled", "启用插件", "开启后按定时规则自动刮削"),
+                        sw("notify", "发送通知", "任务完成后推送结果"),
+                        sw("discover_enabled", "探索页数据源", "在首页「探索」增加 JAVDB 标签页"),
+                    ),
+                    row(
+                        sw("proxy", "使用代理", "JavDB 直连不通时开启"),
+                        tf("proxy_url", "代理地址",
+                           placeholder="http://192.168.31.18:7890", clearable=True,
+                           hint="填了优先用此地址"),
+                        sw("onlyonce", "立即运行一次", "保存后约 3 秒执行一轮"),
+                    ),
+
+                    group("订阅模式"),
+                    row(
+                        col("VSelect", {
+                            "model": "mode", "label": "写入模式", "density": "compact",
+                            "items": [
+                                {"title": "完全覆盖（覆盖现有图片与元数据）", "value": "overwrite"},
+                                {"title": "仅更新封面（只换图片，不动元数据）", "value": "cover"},
+                                {"title": "补充模式（只补缺失，不改已有）", "value": "fill"},
+                            ],
+                            "hint": "建议先用「补充模式」试跑", "persistent-hint": True,
+                        }),
+                        sw("write_nfo", "写入 NFO", "生成 Jellyfin/Emby 识别的 .nfo"),
+                        sw("download_cover", "下载封面", "保存为 <文件名>-poster.jpg"),
+                    ),
+                    row(
+                        tf("cron", "定时表达式（Cron）", placeholder="0 3 * * *", hint="默认每天 03:00"),
+                        tf("javdb_host", "JavDB 地址", placeholder="https://javdb.com", hint="镜像站可换"),
+                        tf("interval", "请求间隔（秒）", type="number", placeholder="2", hint="过小易触发反爬"),
+                    ),
+
+                    group("路径目录"),
+                    row(
+                        cb("scraper_paths", "刮削目录", "下拉选择系统已有目录，也可直接输入容器内路径后回车"),
+                        cb("exclude_paths", "排除目录", "下拉选择或手填，命中任意一项即跳过"),
+                        {
                             "component": "VCol",
-                            "props": {"cols": 12},
+                            "props": {"cols": 12, "md": 4},
+                            "content": [],
+                        },
+                    ),
+
+                    row({
+                        "component": "VCol",
+                        "props": {"cols": 12},
+                        "content": [{
+                            "component": "VAlert",
+                            "props": {"type": "info", "variant": "tonal", "border": "start", "density": "compact"},
                             "content": [{
-                                "component": "VAlert",
-                                "props": {
-                                    "type": "info", "variant": "tonal", "border": "start",
-                                    "density": "compact",
-                                },
-                                "content": [{
-                                    "component": "div",
-                                    "text": "说明：按文件名中的番号查询 JavDB 获取封面与标题/日期/评分；"
-                                            "番号识别失败的文件会跳过。请遵守目标站点的访问规则，"
-                                            "请求间隔建议 ≥ 2 秒。",
-                                }],
+                                "component": "div",
+                                "text": "说明：按文件名中的番号查询 JavDB 获取封面与标题/日期/评分；"
+                                        "番号识别失败的文件会跳过。请遵守目标站点的访问规则，请求间隔建议 ≥ 2 秒。",
                             }],
                         }],
-                    },
+                    }),
                 ],
             }
         ], {

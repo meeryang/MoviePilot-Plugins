@@ -173,13 +173,14 @@
   "JavDBScraper": {
     "name": "JavDB刮削",
     "description": "按番号从 JavDB 补全已下载影片的封面与元数据（标题/日期/评分）。支持完全覆盖 / 仅更新封面 / 补充缺失三种模式，可自定义定时、刮削目录、排除目录、请求间隔与通知。",
-    "version": "1.1.1",
+    "version": "1.2.0",
     "author": "虾虾",
     "level": 1,
     "history": {
       "v1.0.0": "首发：番号识别（含站点水印容错、FC2 支持）、三模式写入、NFO 生成、封面下载、定时与立即运行、通知",
       "v1.1.0": "新增手工代理地址输入框（优先于开关）；刮削/排除目录改为下拉菜单，可读取系统已有目录，同时支持手填；支持目录配置存为数组",
-      "v1.1.1": "配置页布局调整：代理地址输入框移到「使用代理」开关右侧同一排"
+      "v1.1.1": "配置页布局调整：代理地址输入框移到「使用代理」开关右侧同一排",
+      "v1.2.0": "配置页改为三段式版式：常规设置 / 订阅模式 / 路径目录，带小节标题；目录下拉框改为 outlined 更易点击"
     },
     "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/scraper.png",
     "repo_url": "https://github.com/meeryang/MoviePilot-Plugins"
