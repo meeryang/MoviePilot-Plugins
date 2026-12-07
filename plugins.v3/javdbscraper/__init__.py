@@ -29,7 +29,7 @@ class JavDBScraper(_PluginBase):
     plugin_name = "JavDB刮削"
     plugin_desc = "按番号从 JavDB 补全已下载影片的封面与元数据，支持三种写入模式、自定义定时与通知。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/scraper.png"
-    plugin_version = "1.1.0"
+    plugin_version = "1.1.1"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang"
     plugin_config_prefix = "javdbscraper_"
@@ -604,7 +604,7 @@ class JavDBScraper(_PluginBase):
                         "content": [
                             {
                                 "component": "VCol",
-                                "props": {"cols": 12, "md": 3},
+                                "props": {"cols": 12, "md": 2},
                                 "content": [{
                                     "component": "VSwitch",
                                     "props": {
@@ -616,7 +616,7 @@ class JavDBScraper(_PluginBase):
                             },
                             {
                                 "component": "VCol",
-                                "props": {"cols": 12, "md": 3},
+                                "props": {"cols": 12, "md": 2},
                                 "content": [{
                                     "component": "VSwitch",
                                     "props": {"model": "notify", "label": "发送通知",
@@ -625,7 +625,7 @@ class JavDBScraper(_PluginBase):
                             },
                             {
                                 "component": "VCol",
-                                "props": {"cols": 12, "md": 3},
+                                "props": {"cols": 12, "md": 2},
                                 "content": [{
                                     "component": "VSwitch",
                                     "props": {"model": "onlyonce", "label": "立即运行一次",
@@ -645,30 +645,26 @@ class JavDBScraper(_PluginBase):
                                 "component": "VCol",
                                 "props": {"cols": 12, "md": 3},
                                 "content": [{
-                                    "component": "VSwitch",
-                                    "props": {"model": "discover_enabled", "label": "探索页数据源",
-                                              "hint": "在首页「探索」增加 JAVDB 标签页", "persistent-hint": True},
-                                }],
-                            },
-                        ],
-                    },
-                    {
-                        "component": "VRow",
-                        "content": [
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12, "md": 8},
-                                "content": [{
                                     "component": "VTextField",
                                     "props": {
                                         "model": "proxy_url",
-                                        "label": "代理地址（手工填写）",
+                                        "label": "代理地址",
                                         "placeholder": "http://192.168.31.18:7890",
                                         "clearable": True,
                                         "density": "compact",
-                                        "hint": "填了就优先用这个地址；留空时按「使用代理」开关走系统代理",
+                                        "hideDetails": False,
+                                        "hint": "填了优先用此地址",
                                         "persistent-hint": True,
                                     },
+                                }],
+                            },
+                            {
+                                "component": "VCol",
+                                "props": {"cols": 12, "md": 3},
+                                "content": [{
+                                    "component": "VSwitch",
+                                    "props": {"model": "discover_enabled", "label": "探索页数据源",
+                                              "hint": "在首页「探索」增加 JAVDB 标签页", "persistent-hint": True},
                                 }],
                             },
                         ],
