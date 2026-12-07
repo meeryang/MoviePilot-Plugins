@@ -30,7 +30,7 @@ class JavDBScraper(_PluginBase):
     plugin_name = "JavDB刮削"
     plugin_desc = "按番号从 JavDB 补全已下载影片的封面与元数据，支持三种写入模式、自定义定时与通知。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/scraper.png"
-    plugin_version = "1.3.1"
+    plugin_version = "1.3.2"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang"
     plugin_config_prefix = "javdbscraper_"
@@ -89,11 +89,11 @@ class JavDBScraper(_PluginBase):
             self._enabled = bool(config.get("enabled"))
             self._notify = bool(config.get("notify", True))
             self._onlyonce = bool(config.get("onlyonce"))
-            self._cron = config.get("cron")
+            self._cron = self._as_str(config.get("cron")) or None
             self._mode = config.get("mode") or "fill"
             self._scraper_paths = config.get("scraper_paths") or ""
             self._exclude_paths = config.get("exclude_paths") or ""
-            self._javdb_host = (config.get("javdb_host") or "https://javdb.com").rstrip("/")
+            self._javdb_host = (self._as_str(config.get("javdb_host")) or "https://javdb.com").rstrip("/")
             self._write_nfo = bool(config.get("write_nfo", True))
             self._download_cover = bool(config.get("download_cover", True))
             try:
@@ -101,9 +101,9 @@ class JavDBScraper(_PluginBase):
             except (TypeError, ValueError):
                 self._interval = 2.0
             self._proxy = bool(config.get("proxy"))
-            self._proxy_url = (config.get("proxy_url") or "").strip()
+            self._proxy_url = self._as_str(config.get("proxy_url"))
             self._cache_enabled = bool(config.get("cache_enabled", True))
-            self._cache_path = (config.get("cache_path") or "").strip()
+            self._cache_path = self._as_str(config.get("cache_path"))
             self._discover_enabled = bool(config.get("discover_enabled", True))
 
         # 封面域名加入 MP 图片安全白名单，否则前端图片代理会拦截、封面显示不出来
@@ -127,6 +127,13 @@ class JavDBScraper(_PluginBase):
             if self._scheduler.get_jobs():
                 self._scheduler.print_jobs()
                 self._scheduler.start()
+
+    @staticmethod
+    def _as_str(value) -> str:
+        """配置值转字符串：兼容下拉框把单值也存成数组的情况。"""
+        if isinstance(value, (list, tuple)):
+            value = value[0] if value else ""
+        return str(value or "").strip()
 
     @staticmethod
     def _as_list(value) -> List[str]:
