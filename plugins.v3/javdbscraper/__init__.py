@@ -29,7 +29,7 @@ class JavDBScraper(_PluginBase):
     plugin_name = "JavDB刮削"
     plugin_desc = "按番号从 JavDB 补全已下载影片的封面与元数据，支持三种写入模式、自定义定时与通知。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/scraper.png"
-    plugin_version = "1.2.1"
+    plugin_version = "1.2.3"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang"
     plugin_config_prefix = "javdbscraper_"
@@ -101,11 +101,10 @@ class JavDBScraper(_PluginBase):
             self._proxy_url = (config.get("proxy_url") or "").strip()
             self._discover_enabled = bool(config.get("discover_enabled", True))
 
-        # 注册探索页数据源（随插件加载生效，不依赖 enabled）
-        if self._discover_enabled:
-            eventmanager.register(self.discover_source, ChainEventType.DiscoverSource)
-        else:
-            eventmanager.remove(self.discover_source, ChainEventType.DiscoverSource)
+        # 封面域名加入 MP 图片安全白名单，否则前端图片代理会拦截、封面显示不出来
+        for domain in ("jdbstatic.com", "javdb.com"):
+            if domain not in settings.SECURITY_IMAGE_DOMAINS:
+                settings.SECURITY_IMAGE_DOMAINS.append(domain)
 
         self.stop_service()
 
@@ -252,8 +251,9 @@ class JavDBScraper(_PluginBase):
             },
         }]
 
+    @eventmanager.register(ChainEventType.DiscoverSource)
     def discover_source(self, event: MpEvent):
-        """向探索页注册 JAVDB 数据源。"""
+        """向探索页注册 JAVDB 数据源（由 MP 在加载插件时自动登记）。"""
         if not self._discover_enabled:
             return
         try:
