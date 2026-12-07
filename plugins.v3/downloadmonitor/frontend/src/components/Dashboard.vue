@@ -137,16 +137,26 @@
             <span>{{ statCur ? statCur.label : '' }}</span>
           </div>
           <div v-if="statChart.hasData" class="dm-stats__chart-wrap">
-            <svg class="dm-stats__svg" viewBox="0 0 1000 260" preserveAspectRatio="none" aria-hidden="true">
-              <path :d="statChart.upPath" class="dm-stats__line up" />
-              <path :d="statChart.downPath" class="dm-stats__line down" />
-            </svg>
-            <div class="dm-stats__xaxis">
-              <span v-for="(t, ti) in statChart.ticks" :key="ti" :style="{ left: (t.x / 1000 * 100) + '%' }">{{ t.label }}</span>
+            <div class="dm-stats__ylab">
+              <span v-for="(a, yi) in statChart.axis" :key="'y' + yi" :style="{ top: a.pct + '%' }">{{ a.v }}</span>
+            </div>
+            <div class="dm-stats__plot">
+              <div class="dm-stats__canvas">
+                <svg class="dm-stats__svg" viewBox="0 0 1000 260" preserveAspectRatio="none" aria-hidden="true">
+                  <line v-for="(a, gi) in statChart.axis" :key="'gy' + gi" x1="0" :y1="a.y" x2="1000" :y2="a.y" class="dm-stats__grid" />
+                  <line v-for="(t, gj) in statChart.ticks" :key="'gx' + gj" :x1="t.x" y1="0" :x2="t.x" y2="260" class="dm-stats__grid" />
+                  <path :d="statChart.upPath" class="dm-stats__line up" />
+                  <path :d="statChart.downPath" class="dm-stats__line down" />
+                </svg>
+              </div>
+              <div class="dm-stats__xaxis">
+                <span class="dm-stats__xunit">{{ statChart.xUnit }}</span>
+                <span v-for="(t, ti) in statChart.ticks" :key="ti" :style="{ insetInlineStart: (t.x / 1000 * 100) + '%' }">{{ t.label }}</span>
+              </div>
             </div>
           </div>
           <div v-else class="dm-stats__empty">暂无该周期数据</div>
-          <div class="dm-stats__legend"><i class="up"></i>上传<i class="down"></i>下载</div>
+          <div class="dm-stats__legend"><i class="up"></i>上传<i class="down dash"></i>下载</div>
         </div>
 
         <div class="dm-stats__block">
@@ -1179,17 +1189,26 @@ function statTicks(keys) {
 }
 
 const statChart = computed(() => {
+  /* Y 轴刻度：与流量分布折线图同一套 axisScale + 同样的 y 映射 */
+  const axisOf = (vals) => {
+    const sc = axisScale(Math.max(0, ...vals))
+    const yOf = (v) => STAT_PH - STAT_PAD - (v / sc.top) * (STAT_PH - STAT_PAD * 2)
+    const list = sc.list.map(v => ({ v, y: yOf(v).toFixed(1), pct: (yOf(v) / STAT_PH) * 100 })).reverse()
+    return { top: sc.top, list }
+  }
   /* 日粒度：24 个小时点 */
   if (statGran.value === 'day') {
     const hrs = hourlyRaw.value?.hours || []
     const up = hrs.map(h => Number(h.up) || 0)
     const down = hrs.map(h => Number(h.down) || 0)
     const keys = hrs.map(h => String(h.hour || '').slice(0, 2))
-    const peak = Math.max(1, ...up, ...down)
+    const sc = axisOf([...up, ...down])
+    const peak = sc.top                       /* 曲线与刻度同基准 */
     const hasData = up.some(v => v > 0) || down.some(v => v > 0)
     return {
       upPath: statPath(up, peak), downPath: statPath(down, peak),
-      ticks: statTicks(keys), peak, hasData,
+      ticks: statTicks(keys), axis: sc.list, peak, hasData,
+      xUnit: 'GB/小时',
     }
   }
   /* 周 / 月：沿用按天的历史序列 */
@@ -1207,10 +1226,12 @@ const statChart = computed(() => {
   const up = upSrc.slice(start, end + 1).map(v => Number(v) || 0)
   const down = downSrc.slice(start, end + 1).map(v => Number(v) || 0)
   const keys = historyDaysAll.value.slice(start, end + 1).map(fullDate)
-  const peak = Math.max(1, ...up, ...down)
+  const sc = axisOf([...up, ...down])
+  const peak = sc.top
   return {
     upPath: statPath(up, peak), downPath: statPath(down, peak),
-    ticks: statTicks(keys), peak, hasData: up.length > 0,
+    ticks: statTicks(keys), axis: sc.list, peak, hasData: up.length > 0,
+    xUnit: 'GB/日期',
   }
 })
 const statChartTitle = computed(() => {
@@ -2282,10 +2303,11 @@ onUnmounted(() => {
 }
 
 /* 站点下拉 + 日周月 */
-.dm-stats__controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.dm-stats__site-sel { max-inline-size: 220px; flex: 0 1 220px; min-inline-size: 130px; }
+/* 站点下拉 + 日/周/月 排成一行（不换行） */
+.dm-stats__controls { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-inline-size: 0; }
+.dm-stats__site-sel { flex: 1 1 auto; min-inline-size: 0; max-inline-size: 170px; }
 .dm-stats__site-sel :deep(.v-field) { font-size: .78rem; }
-.dm-stats__gran { display: inline-flex; gap: 0; border: 1px solid rgba(148, 163, 184, .35); border-radius: 8px; overflow: hidden; }
+.dm-stats__gran { flex: 0 0 auto; display: inline-flex; gap: 0; border: 1px solid rgba(148, 163, 184, .35); border-radius: 8px; overflow: hidden; }
 .dm-stats__gran-btn {
   font: inherit; font-size: .74rem; padding: 4px 14px; cursor: pointer;
   background: transparent; color: inherit; opacity: .72; border: 0; transition: all .16s;
@@ -2302,35 +2324,47 @@ onUnmounted(() => {
 .dm-stats__blockhead span { font-size: .68rem; color: rgb(var(--v-theme-on-surface), .55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 折线图 */
-.dm-stats__chart-wrap { position: relative; padding-block-end: 16px; }
-.dm-stats__svg { display: block; inline-size: 100%; block-size: 150px; }
+/* 图表：照「流量分布」折线图版式 —— 左侧刻度列 + 横纵网格 + 画布 + 底部刻度 */
+.dm-stats__chart-wrap { display: flex; gap: 6px; block-size: 168px; min-inline-size: 0; }
+.dm-stats__ylab { flex: 0 0 auto; inline-size: 40px; position: relative; font-size: .6rem; color: rgb(var(--v-theme-on-surface), .5); font-variant-numeric: tabular-nums; }
+.dm-stats__ylab > span { position: absolute; inset-inline-end: 0; transform: translateY(-50%); white-space: nowrap; }
+.dm-stats__plot { flex: 1 1 auto; min-inline-size: 0; display: flex; flex-direction: column; }
+.dm-stats__canvas { flex: 1 1 auto; min-block-size: 0; }
+.dm-stats__svg { display: block; inline-size: 100%; block-size: 100%; }
+.dm-stats__grid { stroke: rgba(var(--v-theme-on-surface), .1); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .dm-stats__line { fill: none; stroke-width: 2.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
-.dm-stats__line.up { stroke: #16a34a; }
-.dm-stats__line.down { stroke: #dc2626; }
-.dm-stats__xaxis { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 14px; }
+.dm-stats__line.up { stroke: #3b82f6; }
+.dm-stats__line.down { stroke: #10b981; stroke-dasharray: 4 3; }
+.dm-stats__xaxis { position: relative; flex: 0 0 auto; block-size: 15px; font-size: .6rem; color: rgb(var(--v-theme-on-surface), .5); font-variant-numeric: tabular-nums; }
+.dm-stats__xaxis > span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.dm-stats__xaxis > span.dm-stats__xunit { inset-inline-start: 0; transform: none; color: rgb(var(--v-theme-on-surface), .38); }
 .dm-stats__xaxis span {
   position: absolute; transform: translateX(-50%); font-size: .6rem; white-space: nowrap;
   color: rgb(var(--v-theme-on-surface), .5);
 }
 .dm-stats__legend { display: flex; gap: 12px; justify-content: flex-end; align-items: center; margin-block-start: 4px; font-size: .68rem; color: rgb(var(--v-theme-on-surface), .55); }
 .dm-stats__legend i { display: inline-block; inline-size: 9px; block-size: 9px; border-radius: 2px; margin-inline-end: 3px; }
+.dm-stats__legend i.dash { background: none !important; border-top: 2px dashed #10b981; block-size: 0; border-radius: 0; }
 .dm-stats__legend i.up { background: #16a34a; }
 .dm-stats__legend i.down { background: #dc2626; }
 
 /* 周期明细表：7 列 */
-.dm-stats__table { display: flex; flex-direction: column; font-size: .76rem; }
+/* 周期明细：数值一律完整显示，超出时整表左右滑动 */
+.dm-stats__table { display: flex; flex-direction: column; font-size: .76rem; overflow-x: auto; overflow-y: hidden; }
 .dm-stats__tr {
-  display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, .7fr) minmax(0, .8fr) minmax(0, .7fr) minmax(0, 1fr);
-  gap: 6px; padding: 5px 4px; align-items: center;
+  display: grid;
+  grid-template-columns: 78px 92px 112px 62px 70px 62px 92px;
+  gap: 8px; padding: 5px 4px; align-items: center;
+  min-inline-size: 620px;                 /* 不足则横向滚动，不压缩不省略 */
   border-block-end: 1px solid var(--dm-line);
 }
 .dm-stats__tr--head { font-size: .68rem; font-weight: 600; color: rgb(var(--v-theme-on-surface), .55); }
 .dm-stats__tr:last-child { border-block-end: 0; }
-.dm-stats__tr > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-stats__tr > span { overflow: visible; text-overflow: clip; white-space: nowrap; }
 .dm-stats__tr em { font-style: normal; font-size: .72rem; }
 .dm-stats__tr .is-up { color: #16a34a; }
 .dm-stats__tr .is-down { color: #dc2626; }
-.dm-stats__site { font-weight: 600; }
+.dm-stats__site { font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-inline-size: 78px; }
 .dm-stats__empty { padding: 12px 4px; text-align: center; font-size: .74rem; color: rgb(var(--v-theme-on-surface), .5); }
 
 </style>
