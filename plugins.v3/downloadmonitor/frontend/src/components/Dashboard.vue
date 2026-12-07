@@ -1120,6 +1120,27 @@ async function loadHourly(day, siteName) {
   }
 }
 
+/* 平滑曲线（Catmull-Rom → 三次贝塞尔）
+   ⚠ 统计区块自带一份实现：下方「历史流量」computed 内的 smoothPath 是局部变量，
+   作用域不覆盖这里，之前直接调用它导致周/月粒度 ReferenceError → 整张仪表盘消失 */
+function statSmooth(pts) {
+  if (!pts.length) return ''
+  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`
+  const t = 0.18
+  const clamp = (v) => Math.min(STAT_PH - STAT_PAD, Math.max(STAT_PAD, v))
+  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i]
+    const p1 = pts[i]
+    const p2 = pts[i + 1]
+    const p3 = pts[i + 2] || p2
+    const c1x = p1.x + (p2.x - p0.x) * t, c1y = clamp(p1.y + (p2.y - p0.y) * t)
+    const c2x = p2.x - (p3.x - p1.x) * t, c2y = clamp(p2.y - (p3.y - p1.y) * t)
+    d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`
+  }
+  return d
+}
+
 /* 折线图：日=24 小时（本地采样），周/月=按日期 */
 function statPath(vals, peak) {
   if (!vals.length) return ''
@@ -1127,7 +1148,7 @@ function statPath(vals, peak) {
     x: vals.length > 1 ? (i / (vals.length - 1)) * STAT_PW : STAT_PW / 2,
     y: STAT_PH - STAT_PAD - (v / peak) * (STAT_PH - STAT_PAD * 2),
   }))
-  return smoothPath(pts)
+  return statSmooth(pts)
 }
 function statTicks(keys) {
   if (!keys.length) return []
