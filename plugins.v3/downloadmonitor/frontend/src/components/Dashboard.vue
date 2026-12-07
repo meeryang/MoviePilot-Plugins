@@ -14,8 +14,8 @@
       <!-- 头部：标题 + 右侧网速（原刷新按钮位置，靠右；与标题同一水平中线） -->
       <div v-if="showDown" class="dm-dash__head">
         <div class="dm-dash__head-copy">
-          <div class="dm-dash__title">下载任务监控</div>
-          <div class="dm-dash__subtitle">Download Monitor</div>
+          <div class="dm-dash__title">下载/上传速度</div>
+          <div class="dm-dash__subtitle">Download / Upload Speed</div>
         </div>
         <div class="dm-dash__right">
           <div class="dm-dash__speed">
@@ -169,13 +169,34 @@
         </div>
       </div>
 
-      <div v-if="showTraffic || showSites" class="dm-pt" :class="{ 'is-fill': showSites && !showTraffic }">
-        <div v-if="showTraffic" class="dm-pt__head">
-          <span class="dm-pt__title">PT站点数据</span>
-          <span class="dm-pt__updated">Updated {{ siteUpdated || '—' }}</span>
+      <div v-if="showTraffic || showSites" class="dm-pt" :class="{ 'is-fill': showSites && !showTraffic, 'is-top': !showDown }">
+        <!-- 冻结区：下载/上传 + 搜索栏，随滚动固定在顶部 -->
+        <div class="dm-pt__headbar">
+          <div v-if="showTraffic || showSites" class="dm-pt__head">
+            <div class="dm-dash__head-copy">
+              <div class="dm-dash__title">下载/上传速度</div>
+              <div class="dm-dash__subtitle">Download / Upload Speed</div>
+            </div>
+            <div class="dm-dash__right">
+              <div class="dm-dash__speed">
+                <span class="dm-dash__spd dl"><b>下载</b><em>DL</em>↓ {{ fmtSpeed(stat.dlspeed) }}</span>
+                <span class="dm-dash__spd ul"><b>上传</b><em>UL</em>↑ {{ fmtSpeed(stat.upspeed) }}</span>
+              </div>
+              <span class="dm-dash__updated">Updated {{ siteUpdated || updatedAt || '—' }}</span>
+            </div>
+          </div>
+          <!-- 站点数据：搜索栏（与下载/上传一起冻结） -->
+          <div v-if="showSites" class="dm-pt__search">
+            <input v-model="siteQuery" type="search" class="dm-pt__search-input"
+                   placeholder="搜索站点名称…" />
+            <span class="dm-pt__search-count">{{ siteRowsFiltered.length }} / {{ siteRows.length }}</span>
+            <button v-if="siteQuery" type="button" class="dm-pt__search-clear" @click="siteQuery = ''">清除</button>
+          </div>
         </div>
 
         <div v-if="siteErr" class="dm-dash__notice">{{ siteErr }}</div>
+
+        <!-- ① 8 个数据版块：2 行 × 4 -->
 
         <!-- 站点筛选与 TOP N / 区间：置于 8 个数据框下方 -->
 
@@ -342,8 +363,8 @@
         </div>
 
         <!-- ④ 站点数据：弧角卡片，横向两列起（窄屏回落单列） -->
-        <div v-if="showSites" ref="cardsRef" class="dm-pt__cards" :style="cardsStyle">
-          <div v-for="s in siteRows" :key="s.domain" class="dm-pt__card" :title="s.domain">
+        <div v-if="showSites" class="dm-pt__cards">
+          <div v-for="s in siteRowsFiltered" :key="s.domain" class="dm-pt__card" :title="s.domain">
             <!-- 站点名：加粗，圆点与图表配色同源 -->
             <div class="dm-pt__card-head">
               <i :style="{ background: dlColor(s.name) }" />
@@ -705,6 +726,18 @@ const siteErr = ref('')
 const siteUpdated = ref(ptCache?.updated || '')
 const siteSummary = ref(ptCache?.summary || {})
 const siteRows = ref(ptCache?.sites || [])
+/* 站点搜索：按站点名过滤卡片（搜索栏冻结在下载/上传下方） */
+const siteQuery = ref('')
+const siteRowsFiltered = computed(() => {
+  const q = String(siteQuery.value || '').trim().toLowerCase()
+  const rows = siteRows.value || []
+  if (!q) return rows
+  return rows.filter((r) => {
+    const name = String((r && r.name) || '').toLowerCase()
+    const dom = String((r && r.domain) || '').toLowerCase()
+    return name.includes(q) || dom.includes(q)
+  })
+})
 const weekRaw = ref(ptCache?.weekRaw || ptCache?.week || { days: [], sites: [] })   // 原始序列（未经筛选）
 const seedRaw = ref(ptCache?.seedScatter || [])                                        // 做种散点（按站点）
 const historyRaw = ref(ptCache?.history || { days: [], up: [], down: [], sites: [] })  // 历史流量（按站点）
@@ -923,22 +956,6 @@ function savePtCache() {
 
 
 
-/* 站点卡片列宽策略：
-   容器能容纳的卡片数 < 卡片总数（即能排两排及以上）→ 固定 150px、尽可能多排；
-   否则（只有一排）→ 拉伸铺满整行。 */
-const cardsRef = ref(null)
-const cardsWidth = ref(0)
-let cardsRO = null
-const CARDS_MIN_W = 150
-const CARDS_GAP = 10
-const cardsStyle = computed(() => {
-  const w = Number(cardsWidth.value) || 0
-  const n = Math.max(siteRows.value.length, 1)
-  if (w <= 0) return { gridTemplateColumns: `repeat(auto-fill, ${CARDS_MIN_W}px)` }
-  const perRow = Math.max(1, Math.floor((w + CARDS_GAP) / (CARDS_MIN_W + CARDS_GAP)))
-  if (n <= perRow) return { gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }
-  return { gridTemplateColumns: `repeat(auto-fill, ${CARDS_MIN_W}px)` }
-})
 
 /* 站点卡片取值：无有效数值统一显示 '/' */
 function valSize(v) {
@@ -997,106 +1014,6 @@ const siteCards = computed(() => {
     { label: '平均分享率', value: s.ratio == null ? '—' : Number(s.ratio).toFixed(2) },
   ]
 })
-
-/* 三层圆环：外环=上传占比、中环=下载占比、内圈=数值
-   - 颜色统一取 dlColor(站点名)，与站点明细圆点、折线图线色完全一致
-   - 超过 6 站的尾部合并为「其他 N 站」；某方向全为 0 时该环画灰色底环 */
-const RING_UP_R = 60
-const RING_DOWN_R = 45             // 与外环间隙 1.5 单位（≈2px），原 43.5
-const TOP_SLOTS = 10               // 折线标签槽位数：不足 10 站时只留空下方
-const RING_GAP_DEG = 1.2          // 扇区之间的缝隙
-
-function ringSegments(field, radius) {
-  const rows = (siteRows.value || [])
-    .filter(r => Number(r[field] || 0) > 0)
-    .sort((a, b) => Number(b[field]) - Number(a[field]))
-  const total = rows.reduce((sum, r) => sum + Number(r[field] || 0), 0)
-  const circumference = 2 * Math.PI * radius
-  if (!total) {
-    return [{ key: 'zero', color: 'rgba(var(--v-theme-on-surface), .16)', dash: `${circumference} 0`, offset: '0' }]
-  }
-  const grouped = []
-  rows.slice(0, 6).forEach(r => grouped.push({ key: r.domain || r.name, color: dlColor(r.name), value: Number(r[field]) }))
-  const tail = rows.slice(6)
-  if (tail.length) {
-    grouped.push({ key: 'rest', color: 'rgba(150, 150, 160, .55)', value: tail.reduce((sum, r) => sum + Number(r[field] || 0), 0) })
-  }
-  const gap = (RING_GAP_DEG / 360) * circumference
-  let cursor = 0
-  return grouped.map(seg => {
-    const fraction = seg.value / total
-    const length = Math.max(fraction * circumference - gap, 0.6)
-    const item = {
-      key: seg.key,
-      color: seg.color,
-      dash: `${length.toFixed(2)} ${(circumference - length).toFixed(2)}`,
-      offset: (-cursor * circumference).toFixed(2),
-    }
-    cursor += fraction
-    return item
-  })
-}
-
-const donut = computed(() => ({
-  up: ringSegments('today_up', RING_UP_R),
-  down: ringSegments('today_down', RING_DOWN_R),
-}))
-
-/* 筛选 chips：折线序列里出现过的全部站点 */
-const siteChips = computed(() => {
-  const rows = weekRaw.value?.sites || []
-  return rows
-    .map(s => ({
-      name: s.name,
-      head: String(s.name || '').slice(0, 3),
-      tail: String(s.name || '').length > 4 ? String(s.name).slice(3, 4) : '',
-      color: dlColor(s.name),
-      total: (s.up || []).reduce((a, b) => a + Number(b || 0), 0) + (s.down || []).reduce((a, b) => a + Number(b || 0), 0),
-    }))
-    .sort((a, b) => b.total - a.total)
-})
-
-/* 折线图纵轴刻度：峰值 / 中值 / 0，参考「纵轴从 0 到该方向 7 日峰值」 */
-/* 纵轴刻度：5、10、15、20、25… 逐档增到当前最高值；档位太多时步长放大到好数字（5/10/25/50/100） */
-/* ── 图表统一几何参数：坐标类图表共用，新增图表直接引用这组，不要另写数字 ──
-   CHART_H 绘图区高度（原 144，+1/2 → 216）｜CHART_W viewBox 宽｜CHART_PAD 上下内边距
-   AXIS_MIN_TICKS 纵轴刻度最少 5 档｜CHART_PAD_LEFT 左侧纵轴留白（配 .dm-pt__chart）*/
-const CHART_H = 216
-const CHART_W = 214
-const CHART_PAD = 4
-const AXIS_MIN_TICKS = 6
-const CHART_PAD_LEFT = 48
-
-/* 站点标签纵向去重叠：按 pct 排序后保证最小间距，避免多站点挤在一起 */
-/* 左侧站点标签：与折线图完全一致的等距槽位排布（自上而下均匀，与数据点位置无关） */
-function spreadLabels(items) {
-  const TOP_PCT = 7                                  // 顶部留白（同折线图）
-  const STEP_PCT = (100 - TOP_PCT * 2) / (10 - 1)    // 固定槽距：按满 10 站计
-  return [...items].map((item, index) => ({
-    name: item.name,
-    color: item.color,
-    pct: TOP_PCT + index * STEP_PCT,
-    head: String(item.name || '').slice(0, 3),
-    tail: String(item.name || '').length > 4 ? String(item.name).slice(3, 4) : '',
-  }))
-}
-
-function axisScale(max) {
-  const m = Math.max(0, Number(max || 0))
-  const steps = [1, 2, 5, 10, 25, 50, 100, 200, 500, 1000]
-  let step = steps[steps.length - 1]
-  for (const st of steps) { if (Math.ceil(m / st) <= AXIS_MIN_TICKS) { step = st; break } }
-  const n = Math.min(Math.max(1, Math.ceil(m / step)), AXIS_MIN_TICKS - 1)
-  return { top: step * n, list: Array.from({ length: n }, (_, i) => (i + 1) * step) }
-}
-
-/* 饼心数值：数字粗体加大，GB 小号灰色 */
-function toGb(bytes) {
-  const n = Number(bytes || 0) / 1073741824
-  if (!n) return '0'
-  return n >= 100 ? n.toFixed(0) : n.toFixed(2)
-}
-const pieUpNum = computed(() => toGb(siteSummary.value.today_up))
 
 /* ---------- 数据统计：8 指标 + 日期条 + 站点/粒度 + 折线图 + 周期明细 ---------- */
 const STAT_PW = 1000               // 折线图 viewBox 宽
@@ -1271,32 +1188,105 @@ watch([statGran, statSelIdx, statSelSite, statPeriods], () => {
   }
 }, { immediate: true })
 
-/* 周期明细表 */
-const statDetail = computed(() => {
-  const raw = historyRaw.value || {}
-  const { start, end } = statRange.value
-  let rows = siteRows.value || []
-  if (statSelSite.value !== null) rows = rows.filter(r => r.name === statSelSite.value)
-  return rows.map(r => {
-    const hist = (raw.sites || []).find(x => x.name === r.name)
-    const segUp = hist ? (hist.up || []).slice(start, end + 1) : []
-    const segDown = hist ? (hist.down || []).slice(start, end + 1) : []
-    const incUp = segUp.reduce((a, b) => a + (Number(b) || 0), 0)
-    const incDown = segDown.reduce((a, b) => a + (Number(b) || 0), 0)
-    return {
-      name: r.name,
-      total: r.up,                                   // 累计数据（上传总量）
-      incUp, incDown,
-      ratio: r.ratio,
-      bonus: r.bonus,
-      seeding: r.seeding,
-      seedingSize: r.seeding_size,
+/* 三层圆环：外环=上传占比、中环=下载占比、内圈=数值
+   - 颜色统一取 dlColor(站点名)，与站点明细圆点、折线图线色完全一致
+   - 超过 6 站的尾部合并为「其他 N 站」；某方向全为 0 时该环画灰色底环 */
+const RING_UP_R = 60
+const RING_DOWN_R = 45             // 与外环间隙 1.5 单位（≈2px），原 43.5
+const TOP_SLOTS = 10               // 折线标签槽位数：不足 10 站时只留空下方
+const RING_GAP_DEG = 1.2          // 扇区之间的缝隙
+
+function ringSegments(field, radius) {
+  const rows = (siteRows.value || [])
+    .filter(r => Number(r[field] || 0) > 0)
+    .sort((a, b) => Number(b[field]) - Number(a[field]))
+  const total = rows.reduce((sum, r) => sum + Number(r[field] || 0), 0)
+  const circumference = 2 * Math.PI * radius
+  if (!total) {
+    return [{ key: 'zero', color: 'rgba(var(--v-theme-on-surface), .16)', dash: `${circumference} 0`, offset: '0' }]
+  }
+  const grouped = []
+  rows.slice(0, 6).forEach(r => grouped.push({ key: r.domain || r.name, color: dlColor(r.name), value: Number(r[field]) }))
+  const tail = rows.slice(6)
+  if (tail.length) {
+    grouped.push({ key: 'rest', color: 'rgba(150, 150, 160, .55)', value: tail.reduce((sum, r) => sum + Number(r[field] || 0), 0) })
+  }
+  const gap = (RING_GAP_DEG / 360) * circumference
+  let cursor = 0
+  return grouped.map(seg => {
+    const fraction = seg.value / total
+    const length = Math.max(fraction * circumference - gap, 0.6)
+    const item = {
+      key: seg.key,
+      color: seg.color,
+      dash: `${length.toFixed(2)} ${(circumference - length).toFixed(2)}`,
+      offset: (-cursor * circumference).toFixed(2),
     }
-  }).sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0))
+    cursor += fraction
+    return item
+  })
+}
+
+const donut = computed(() => ({
+  up: ringSegments('today_up', RING_UP_R),
+  down: ringSegments('today_down', RING_DOWN_R),
+}))
+
+/* 筛选 chips：折线序列里出现过的全部站点 */
+const siteChips = computed(() => {
+  const rows = weekRaw.value?.sites || []
+  return rows
+    .map(s => ({
+      name: s.name,
+      head: String(s.name || '').slice(0, 3),
+      tail: String(s.name || '').length > 4 ? String(s.name).slice(3, 4) : '',
+      color: dlColor(s.name),
+      total: (s.up || []).reduce((a, b) => a + Number(b || 0), 0) + (s.down || []).reduce((a, b) => a + Number(b || 0), 0),
+    }))
+    .sort((a, b) => b.total - a.total)
 })
 
-/* 切换粒度时把日期条选回最新 */
-watch(statGran, () => { statSelIdx.value = 0 })
+/* 折线图纵轴刻度：峰值 / 中值 / 0，参考「纵轴从 0 到该方向 7 日峰值」 */
+/* 纵轴刻度：5、10、15、20、25… 逐档增到当前最高值；档位太多时步长放大到好数字（5/10/25/50/100） */
+/* ── 图表统一几何参数：坐标类图表共用，新增图表直接引用这组，不要另写数字 ──
+   CHART_H 绘图区高度（原 144，+1/2 → 216）｜CHART_W viewBox 宽｜CHART_PAD 上下内边距
+   AXIS_MIN_TICKS 纵轴刻度最少 5 档｜CHART_PAD_LEFT 左侧纵轴留白（配 .dm-pt__chart）*/
+const CHART_H = 216
+const CHART_W = 214
+const CHART_PAD = 4
+const AXIS_MIN_TICKS = 6
+const CHART_PAD_LEFT = 48
+
+/* 站点标签纵向去重叠：按 pct 排序后保证最小间距，避免多站点挤在一起 */
+/* 左侧站点标签：与折线图完全一致的等距槽位排布（自上而下均匀，与数据点位置无关） */
+function spreadLabels(items) {
+  const TOP_PCT = 7                                  // 顶部留白（同折线图）
+  const STEP_PCT = (100 - TOP_PCT * 2) / (10 - 1)    // 固定槽距：按满 10 站计
+  return [...items].map((item, index) => ({
+    name: item.name,
+    color: item.color,
+    pct: TOP_PCT + index * STEP_PCT,
+    head: String(item.name || '').slice(0, 3),
+    tail: String(item.name || '').length > 4 ? String(item.name).slice(3, 4) : '',
+  }))
+}
+
+function axisScale(max) {
+  const m = Math.max(0, Number(max || 0))
+  const steps = [1, 2, 5, 10, 25, 50, 100, 200, 500, 1000]
+  let step = steps[steps.length - 1]
+  for (const st of steps) { if (Math.ceil(m / st) <= AXIS_MIN_TICKS) { step = st; break } }
+  const n = Math.min(Math.max(1, Math.ceil(m / step)), AXIS_MIN_TICKS - 1)
+  return { top: step * n, list: Array.from({ length: n }, (_, i) => (i + 1) * step) }
+}
+
+/* 饼心数值：数字粗体加大，GB 小号灰色 */
+function toGb(bytes) {
+  const n = Number(bytes || 0) / 1073741824
+  if (!n) return '0'
+  return n >= 100 ? n.toFixed(0) : n.toFixed(2)
+}
+const pieUpNum = computed(() => toGb(siteSummary.value.today_up))
 const pieDownNum = computed(() => toGb(siteSummary.value.today_down))
 
 /* 圆环右侧 TOP6：站点名 + 今日上传/下载（GB），色点与环上扇区同色 */
@@ -1461,16 +1451,7 @@ async function loadEnhance() {
 
 onMounted(() => {
   document.addEventListener('click', closeDropdowns)
-  nextTick(() => {
-    if (cardsRef.value && typeof ResizeObserver !== 'undefined') {
-      cardsRO = new ResizeObserver((entries) => {
-        cardsWidth.value = entries[0]?.contentRect?.width || 0
-      })
-      cardsRO.observe(cardsRef.value)
-    }
-  })
 })
-onUnmounted(() => { if (cardsRO) { cardsRO.disconnect(); cardsRO = null } })
 onUnmounted(() => { document.removeEventListener('click', closeDropdowns) })
 
 onMounted(async () => {
@@ -1656,16 +1637,26 @@ onUnmounted(() => {
 }
 
 /* ================= PT 站点数据 区块 ================= */
+/* Page 三 tab 模式下（无下载监控区），.dm-pt 是页面顶部第一个区块。
+   .dm-head 的上间距是 6px，这里必须一致，否则流量/站点 tab 会多出 6px。
+   （.dm-tabs 下方已有 14px margin） */
+.dm-pt.is-top { margin-top: 6px; }
 .dm-pt {
   margin-top: var(--dm-gap);
-  padding-top: var(--dm-gap);
+  /* 这条 border-top 就是「顶部分割线」；原来 padding-top 用的是 --dm-gap（约 14px），
+     叠加 head 的 margin 后线到标题空隙过大。归零后贴近 head，与下载监控一致。 */
+  padding-top: 0;
   border-top: 1px solid var(--dm-line);
   flex: 0 0 auto;
 }
 /* 站点数据单板块：整块 + 明细表撑满外框 */
-.dm-pt.is-fill { flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; }
-.dm-pt.is-fill .dm-pt__table { flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; }
-.dm-pt.is-fill .dm-pt__tbody { block-size: auto; flex: 1 1 auto; min-block-size: 160px; }
+/* 站点数据单板块：整块按内容自然增高（不再 flex 拉伸）。
+   原因：sticky 的粘住范围受父容器高度限制——父容器若被 flex 压成「一屏高」，
+   头部滚动一小段（约半屏）就会顶到父容器底边、停止跟随。
+   改成 0 0 auto 后 .dm-pt 高度 = 全部内容高度，sticky 可全程冻结。 */
+.dm-pt.is-fill { flex: 0 0 auto; display: flex; flex-direction: column; min-block-size: 0; }
+.dm-pt.is-fill .dm-pt__table { flex: 0 0 auto; display: flex; flex-direction: column; min-block-size: 0; }
+.dm-pt.is-fill .dm-pt__tbody { block-size: auto; flex: 0 0 auto; min-block-size: 160px; }
 /* 三板块统一高度容器：纵向 flex，便于内部撑满 */
 /* 三板块容器：高度由仪表盘外框（rows=20）决定，内容超出在内部滚动 */
 .dm-panel {
@@ -1677,8 +1668,12 @@ onUnmounted(() => {
 }
 .dm-panel > .dm-dash__surface { flex: 1 1 auto; min-block-size: 0; overflow: visible; }
 .dm-pt__head {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  /* 上方那条线来自 tags/上一区块，此处不再自带 padding，否则线与标题之间空出 12px。
+     间距对齐「下载监控」标题：线 → 标题 = 6px。 */
+  margin-block-start: 6px;
   margin-block-end: 6px;
+  padding-block-start: 0;
   padding-block-end: 6px;
   border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
 }
@@ -1707,6 +1702,8 @@ onUnmounted(() => {
   justify-content: center;
   gap: 8px;
   margin-block-start: 6px;
+  /* 需求：筛选框左右各留空 40px |留空40px|站点|TOP|日期|留空40px| */
+  padding-inline: 40px;
   padding-block: 6px 2px;
   border-block-start: 1px solid rgba(var(--v-theme-on-surface), .14);
   background: rgb(var(--v-theme-surface));
@@ -1718,11 +1715,20 @@ onUnmounted(() => {
   gap: 4px;
   font-size: .74rem;
   color: rgba(var(--v-theme-on-surface), .8);
+  /* 三个下拉统一宽度，避免文字长短导致宽度不一 */
+  flex: 0 0 116px;
+  inline-size: 116px;
+  min-inline-size: 0;
+  max-inline-size: 116px;
 }
 .dm-pt__dd > summary {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  inline-size: 100%;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  justify-content: flex-start;
   list-style: none;
   cursor: pointer;
   padding: 3px 9px;
@@ -1731,10 +1737,18 @@ onUnmounted(() => {
   background: rgba(var(--v-theme-on-surface), .04);
 }
 .dm-pt__dd > summary::-webkit-details-marker { display: none; }
-.dm-pt__dd > summary::after { content: '▾'; font-size: .6rem; opacity: .7; }
+.dm-pt__dd > summary::after { content: '▾'; font-size: .6rem; opacity: .7; margin-inline-start: auto; flex: 0 0 auto; }
 .dm-pt__dd[open] > summary { background: rgba(var(--v-theme-primary), .16); border-color: rgba(var(--v-theme-primary), .5); color: rgb(var(--v-theme-primary)); }
-.dm-pt__dd-key { opacity: .65; }
-.dm-pt__dd-val { font-weight: 600; }
+.dm-pt__dd-key { opacity: .65; flex: 0 0 auto; white-space: nowrap; }
+.dm-pt__dd-val {
+  font-weight: 600;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: end;
+}
 .dm-pt__dd select {
   font: inherit;
   font-size: .74rem;
@@ -1983,11 +1997,42 @@ onUnmounted(() => {
 /* ===== 站点数据卡片：弧角矩形，横向不少于两列 ===== */
 .dm-pt__cards {
   display: grid;
-  /* 卡片固定宽度，不随容器拉伸 */
-  grid-template-columns: repeat(auto-fill, 150px);
+  /* 纯 CSS 自适应：容器越宽列数越多，卡片宽度随 1fr 均分（不固定像素、不限 2 列） */
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
   align-content: start;
-  justify-content: start;
+  justify-content: stretch;
+  inline-size: 100%;
+}
+
+/* 冻结区：下载/上传 + 搜索栏，粘在滚动容器顶部 */
+.dm-pt__headbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 25;
+  background: rgb(var(--v-theme-surface));
+}
+/* 站点搜索栏 */
+.dm-pt__search {
+  display: flex; align-items: center; gap: 8px;
+  padding-block: 6px 4px;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
+}
+.dm-pt__search-input {
+  flex: 1 1 auto; min-inline-size: 0;
+  font: inherit; font-size: .76rem;
+  padding: 5px 10px; border-radius: 999px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .22);
+  background: rgba(var(--v-theme-on-surface), .04);
+  color: inherit;
+}
+.dm-pt__search-input:focus { outline: none; border-color: rgba(var(--v-theme-primary), .5); }
+.dm-pt__search-count { flex: 0 0 auto; font-size: .7rem; opacity: .6; font-variant-numeric: tabular-nums; }
+.dm-pt__search-clear {
+  flex: 0 0 auto; font: inherit; font-size: .7rem; cursor: pointer;
+  padding: 4px 10px; border-radius: 999px; color: inherit;
+  border: 1px solid rgba(var(--v-theme-on-surface), .22);
+  background: rgba(var(--v-theme-on-surface), .04);
 }
 .dm-pt__card {
   display: flex; flex-direction: column; gap: 8px;
@@ -2006,19 +2051,21 @@ onUnmounted(() => {
 /* 上传 / 下载两列：内容左对齐不拉伸，列间距 40px */
 .dm-pt__card-grid {
   display: grid;
-  grid-template-columns: max-content max-content;
-  gap: 6px 20px;
-  justify-content: start;
+  /* 原来是 max-content max-content，内容一长就撑破卡片；改成两列均分 + 可收缩 */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  justify-content: stretch;
+  min-inline-size: 0;
 }
 .dm-pt__card-cell { display: flex; flex-direction: column; gap: 1px; min-inline-size: 0; }
-.dm-pt__card-cell > span { font-size: .62rem; color: rgba(var(--v-theme-on-surface), .55); white-space: nowrap; }
-.dm-pt__card-cell > b { font-size: .74rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-pt__card-cell > span { font-size: .62rem; color: rgba(var(--v-theme-on-surface), .55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 100%; }
+.dm-pt__card-cell > b { font-size: .74rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 100%; }
 /* 标题绿/蓝，数值绿/蓝 */
 .dm-pt__card-cell > span.g, .dm-pt__card-cell > b.g { color: #10b981; }
 .dm-pt__card-cell > span.b, .dm-pt__card-cell > b.b { color: #3b82f6; }
 /* 分享率 / 魔力 / 时魔 / 积分 */
-.dm-pt__card-rows { display: flex; flex-direction: column; gap: 3px; font-size: .7rem; color: rgba(var(--v-theme-on-surface), .72); }
-.dm-pt__card-rows b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.dm-pt__card-rows { display: flex; flex-direction: column; gap: 3px; font-size: .7rem; color: rgba(var(--v-theme-on-surface), .72); min-inline-size: 0; overflow: hidden; }
+.dm-pt__card-rows b { font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-pt__card-rows b.is-warn { color: #f59e0b; }   /* 分享率 < 1：橙黄 */
 .dm-pt__card-rows b.is-good { color: #10b981; }   /* 分享率 > 10：绿 */
 .dm-pt__card-rows b.is-plain { color: rgb(var(--v-theme-on-surface)); }  /* 其余：白 */
@@ -2126,7 +2173,6 @@ onUnmounted(() => {
 /* ===== 图例 ===== */
 .dm-pt__legend { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; font-size: 10px; opacity: .7; }
 .dm-pt__legend i { width: 8px; height: 3px; border-radius: 2px; display: inline-block; margin-left: 6px; }
-
 /* ---------- 数据统计板块 ---------- */
 .dm-stats { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; min-width: 0; flex: 0 0 auto; }
 .dm-stats__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
