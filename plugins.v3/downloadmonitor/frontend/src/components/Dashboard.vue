@@ -2174,7 +2174,7 @@ onUnmounted(() => {
 .dm-pt__legend { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; font-size: 10px; opacity: .7; }
 .dm-pt__legend i { width: 8px; height: 3px; border-radius: 2px; display: inline-block; margin-left: 6px; }
 /* ---------- 数据统计板块 ---------- */
-.dm-stats { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; min-width: 0; flex: 0 0 auto; }
+.dm-stats { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; min-width: 0; flex: 0 0 auto; block-size: auto; min-block-size: 460px; }
 .dm-stats__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 .dm-stats__card {
   display: flex; flex-direction: column; gap: 1px; min-inline-size: 0;
