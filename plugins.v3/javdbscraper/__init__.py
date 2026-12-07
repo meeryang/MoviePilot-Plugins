@@ -29,7 +29,7 @@ class JavDBScraper(_PluginBase):
     plugin_name = "JavDB刮削"
     plugin_desc = "按番号从 JavDB 补全已下载影片的封面与元数据，支持三种写入模式、自定义定时与通知。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/scraper.png"
-    plugin_version = "1.2.0"
+    plugin_version = "1.2.1"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang"
     plugin_config_prefix = "javdbscraper_"
@@ -651,11 +651,11 @@ class JavDBScraper(_PluginBase):
                         sw("discover_enabled", "探索页数据源", "在首页「探索」增加 JAVDB 标签页"),
                     ),
                     row(
+                        sw("onlyonce", "立即运行一次", "保存后约 3 秒执行一轮"),
                         sw("proxy", "使用代理", "JavDB 直连不通时开启"),
                         tf("proxy_url", "代理地址",
                            placeholder="http://192.168.31.18:7890", clearable=True,
                            hint="填了优先用此地址"),
-                        sw("onlyonce", "立即运行一次", "保存后约 3 秒执行一轮"),
                     ),
 
                     group("订阅模式"),
