@@ -1177,42 +1177,99 @@ const statSiteModel = computed({
   set: (v) => { statSelSite.value = v === '__all__' ? null : v },
 })
 
-/* 折线图：取所选站点（或全部）在该周期内的 up/down 序列 */
+/* 小时流量（仅「日」粒度用）：来自插件本地采样接口 /hourly */
+const hourlyRaw = ref(null)
+const hourlyKey = ref('')
+async function loadHourly(day, siteName) {
+  if (!day) return
+  const row = siteName ? (siteRows.value || []).find(r => r.name === siteName) : null
+  const domain = row ? (row.domain || '') : ''
+  const key = `${day}|${domain}`
+  if (hourlyKey.value === key) return
+  try {
+    const headers = {}
+    const tok = getToken()
+    if (tok) headers.Authorization = `Bearer ${tok}`
+    const qs = `day=${encodeURIComponent(day)}${domain ? `&site=${encodeURIComponent(domain)}` : ''}`
+    const res = await fetch(`${API}${props.pluginId || 'DownloadMonitor'}/hourly?${qs}`,
+      { headers, credentials: 'same-origin' })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = await res.json()
+    hourlyRaw.value = data && data.success !== false ? data : null
+    hourlyKey.value = key
+  } catch {
+    hourlyRaw.value = null
+    hourlyKey.value = ''
+  }
+}
+
+/* 折线图：日=24 小时（本地采样），周/月=按日期 */
+function statPath(vals, peak) {
+  if (!vals.length) return ''
+  const pts = vals.map((v, i) => ({
+    x: vals.length > 1 ? (i / (vals.length - 1)) * STAT_PW : STAT_PW / 2,
+    y: STAT_PH - STAT_PAD - (v / peak) * (STAT_PH - STAT_PAD * 2),
+  }))
+  return smoothPath(pts)
+}
+function statTicks(keys) {
+  if (!keys.length) return []
+  if (keys.length <= 8) {
+    return keys.map((k, i) => ({ label: k, x: keys.length > 1 ? (i / (keys.length - 1)) * STAT_PW : STAT_PW / 2 }))
+  }
+  return Array.from({ length: 6 }, (_, i) => {
+    const idx = Math.round((i * (keys.length - 1)) / 5)
+    return { label: keys[idx], x: (idx / (keys.length - 1)) * STAT_PW }
+  })
+}
+
 const statChart = computed(() => {
+  /* 日粒度：24 个小时点 */
+  if (statGran.value === 'day') {
+    const hrs = hourlyRaw.value?.hours || []
+    const up = hrs.map(h => Number(h.up) || 0)
+    const down = hrs.map(h => Number(h.down) || 0)
+    const keys = hrs.map(h => String(h.hour || '').slice(0, 2))
+    const peak = Math.max(1, ...up, ...down)
+    const hasData = up.some(v => v > 0) || down.some(v => v > 0)
+    return {
+      upPath: statPath(up, peak), downPath: statPath(down, peak),
+      ticks: statTicks(keys), peak, hasData,
+    }
+  }
+  /* 周 / 月：沿用按天的历史序列 */
   const raw = historyRaw.value || {}
   const { start, end } = statRange.value
-  let upSrc, downSrc, keySrc
+  let upSrc, downSrc
   if (statSelSite.value === null) {
     upSrc = raw.up || []
     downSrc = raw.down || []
-    keySrc = historyDaysAll.value
   } else {
     const row = (raw.sites || []).find(x => x.name === statSelSite.value)
     upSrc = row?.up || []
     downSrc = row?.down || []
-    keySrc = historyDaysAll.value
   }
   const up = upSrc.slice(start, end + 1).map(v => Number(v) || 0)
   const down = downSrc.slice(start, end + 1).map(v => Number(v) || 0)
-  const keys = keySrc.slice(start, end + 1).map(fullDate)
+  const keys = historyDaysAll.value.slice(start, end + 1).map(fullDate)
   const peak = Math.max(1, ...up, ...down)
-  const mk = (vals) => {
-    if (!vals.length) return ''
-    const pts = vals.map((v, i) => ({
-      x: vals.length > 1 ? (i / (vals.length - 1)) * STAT_PW : STAT_PW / 2,
-      y: STAT_PH - STAT_PAD - (v / peak) * (STAT_PH - STAT_PAD * 2),
-    }))
-    return smoothPath(pts)
+  return {
+    upPath: statPath(up, peak), downPath: statPath(down, peak),
+    ticks: statTicks(keys), peak, hasData: up.length > 0,
   }
-  const ticks = keys.length <= 8
-    ? keys.map((k, i) => ({ label: k.slice(5), x: keys.length > 1 ? (i / (keys.length - 1)) * STAT_PW : STAT_PW / 2 }))
-    : Array.from({ length: 6 }, (_, i) => {
-        const idx = Math.round((i * (keys.length - 1)) / 5)
-        return { label: keys[idx].slice(5), x: (idx / (keys.length - 1)) * STAT_PW }
-      })
-  return { upPath: mk(up), downPath: mk(down), ticks, peak, count: up.length, hasData: up.length > 0 }
 })
-const statChartTitle = computed(() => `${statSelSite.value || '全部站点'}·${statGran.value === 'day' ? '每日' : statGran.value === 'week' ? '每周' : '每月'}流量`)
+const statChartTitle = computed(() => {
+  const who = statSelSite.value || '全部站点'
+  const unit = statGran.value === 'day' ? '每小时' : statGran.value === 'week' ? '每周' : '每月'
+  return `${who}·${unit}流量`
+})
+
+/* 粒度/周期/站点变化时，日模式拉取小时数据 */
+watch([statGran, statSelIdx, statSelSite, statPeriods], () => {
+  if (statGran.value === 'day' && statCur.value) {
+    loadHourly(statCur.value.label, statSelSite.value)
+  }
+}, { immediate: true })
 
 /* 周期明细表 */
 const statDetail = computed(() => {

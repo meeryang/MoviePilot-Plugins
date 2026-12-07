@@ -74,7 +74,7 @@ class DownloadMonitor(_PluginBase):
     plugin_desc = "独立页面查看并操作 qB / Transmission 全部下载任务，支持标签筛选、状态统计与封面补全"
     plugin_icon = ""
     plugin_color = "#1976D2"
-    plugin_version = "6.3.5"
+    plugin_version = "6.4.0"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang/MoviePilot-Plugins"
     plugin_config_prefix = "downloadmonitor_"
@@ -909,9 +909,110 @@ class DownloadMonitor(_PluginBase):
              "auth": "bear",
              "summary": "PT 站点数据",
              "description": "自读 MP siteuserdata：全站汇总、各站累计/今日/做种/魔力、近 7 日上传下载趋势"},
+            {"path": "/hourly", "endpoint": self.api_hourly, "methods": ["GET"],
+             "auth": "bear",
+             "summary": "小时流量增量",
+             "description": "本地小时快照做差得到的 24 小时上传/下载增量；day 缺省今天，site 传域名只看单站"},
         ]
 
     # ---------- PT 站点数据（B：自读 MP 的 siteuserdata，不依赖 PT 数据统计插件） ----------
+    # ---------- 小时流量：本地采样 + 相邻小时做差（参考 PT 数据统计的做法） ----------
+    HOURLY_FILE = Path("/config/plugins/downloadmonitor/hourly.json")
+    HOURLY_KEEP_DAYS = 40
+
+    def _hourly_load(self) -> Dict[str, Any]:
+        """读本地小时快照：{日期: {小时: {域名: [累计上传, 累计下载]}}}。"""
+        try:
+            if self.HOURLY_FILE.exists():
+                data = json.loads(self.HOURLY_FILE.read_text("utf-8") or "{}")
+                return data if isinstance(data, dict) else {}
+        except Exception as exc:  # noqa: BLE001
+            logger.warn(f"【下载监控】小时快照读取失败：{exc}")
+        return {}
+
+    def _hourly_save(self, data: Dict[str, Any]) -> None:
+        try:
+            self.HOURLY_FILE.parent.mkdir(parents=True, exist_ok=True)
+            keep = sorted(data.keys())[-self.HOURLY_KEEP_DAYS:]
+            self.HOURLY_FILE.write_text(
+                json.dumps({k: data[k] for k in keep}, ensure_ascii=False), "utf-8"
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warn(f"【下载监控】小时快照写入失败：{exc}")
+
+    def _hourly_capture(self, rows: List[Dict[str, Any]]) -> None:
+        """把各站当前累计值按「日期+小时」存一份；同一小时内多次调用只保留最后一次读数。"""
+        if not rows:
+            return
+        now = datetime.now()
+        day, hour = now.strftime("%Y-%m-%d"), now.strftime("%H")
+        cells: Dict[str, List[int]] = {}
+        for r in rows:
+            domain = (r.get("domain") or "").strip()
+            if not domain:
+                continue
+            try:
+                cells[domain] = [int(r.get("upload") or 0), int(r.get("download") or 0)]
+            except (TypeError, ValueError):
+                continue
+        if not cells:
+            return
+        data = self._hourly_load()
+        data.setdefault(day, {})[hour] = cells
+        self._hourly_save(data)
+
+    def _hourly_series(self, day: str, domain: str = "") -> Dict[str, Any]:
+        """把小时快照转成 24 个小时增量桶。
+
+        规则（与 PT 数据统计一致）：
+        - 相邻小时的累计值之差 = 该小时流量
+        - 当天第一个有快照的小时没有前值，记 0（不与前一天相减，避免把整夜增量算进来）
+        - 累计值回退（站点重算）时差额记 0，不出现负数
+        """
+        data = self._hourly_load()
+        day_bucket = data.get(day) or {}
+        up = [0.0] * 24
+        down = [0.0] * 24
+        prev: Dict[str, Tuple[int, int]] = {}
+        sampled = sorted(day_bucket.keys())
+        for hh in sampled:
+            cells = day_bucket.get(hh) or {}
+            if not isinstance(cells, dict):
+                continue
+            try:
+                idx = int(hh)
+            except (TypeError, ValueError):
+                continue
+            if idx < 0 or idx > 23:
+                continue
+            for dom, pair in cells.items():
+                try:
+                    cur_up, cur_down = int(pair[0]), int(pair[1])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                last = prev.get(dom)
+                if last is not None:
+                    d_up = max(0, cur_up - last[0])
+                    d_down = max(0, cur_down - last[1])
+                    if not domain or dom == domain:
+                        up[idx] += d_up / 1073741824
+                        down[idx] += d_down / 1073741824
+                prev[dom] = (cur_up, cur_down)
+        return {
+            "day": day,
+            "site": domain,
+            "sampled": sampled,
+            "hours": [
+                {"hour": f"{h:02d}:00", "up": round(up[h], 3), "down": round(down[h], 3)}
+                for h in range(24)
+            ],
+        }
+
+    async def api_hourly(self, day: str = "", site: str = "") -> dict:
+        """按小时的流量增量。day 缺省为今天；site 传站点域名则只算该站。"""
+        target = (day or "").strip() or datetime.now().strftime("%Y-%m-%d")
+        return {"success": True, **self._hourly_series(target, (site or "").strip())}
+
     @staticmethod
     async def _site_rows_by_day(days: List[str]) -> Dict[str, List[Dict[str, Any]]]:
         """按天读取站点数据：同域名取当天最新一条，跳过 err_msg 非空的失败记录。"""
@@ -965,6 +1066,16 @@ class DownloadMonitor(_PluginBase):
         except Exception as exc:  # noqa: BLE001
             logger.error(f"DownloadMonitor 读取站点数据失败: {exc}")
             return {"success": False, "message": f"读取站点数据失败：{exc}"}
+
+        # 小时采样：取每站最新一条累计值，按当前小时存快照（前端轮询时持续积累）
+        try:
+            _latest: Dict[str, Dict[str, Any]] = {}
+            for _d in fetch_days:            # 旧 → 新，新值覆盖旧值
+                for _r in by_day.get(_d) or []:
+                    _latest[_r.get("domain") or ""] = _r
+            self._hourly_capture([v for k, v in _latest.items() if k])
+        except Exception as _exc:  # noqa: BLE001
+            logger.warn(f"【下载监控】小时采样失败：{_exc}")
 
         have = [d for d in fetch_days if by_day.get(d)]
         cur_day = max(have) if have else today.isoformat()
