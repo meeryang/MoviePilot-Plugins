@@ -134,7 +134,10 @@
         <div class="dm-stats__block">
           <div class="dm-stats__blockhead">
             <strong>{{ statChartTitle }}</strong>
-            <span>{{ statCur ? statCur.label : '' }}</span>
+            <span>
+              {{ statChart.dataDay || (statCur ? statCur.label : '') }}
+              <em v-if="statChart.fallback" class="dm-stats__fb">今日无采样，取最近有数据日</em>
+            </span>
           </div>
           <div v-if="statChart.hasData" class="dm-stats__chart-wrap">
             <div class="dm-stats__ylab">
@@ -1211,10 +1214,13 @@ const statChart = computed(() => {
     const sc = axisOf([...up, ...down])
     const peak = sc.top                       /* 曲线与刻度同基准 */
     const hasData = up.some(v => v > 0) || down.some(v => v > 0)
+    const used = String(hourlyRaw.value?.day || '')
     return {
       upPath: statPath(up, peak), downPath: statPath(down, peak),
       ticks: statTicks(keys), axis: sc.list, peak, hasData,
       xUnit: 'GB/小时',
+      dataDay: used ? used.slice(5).replace('-', '/') : '',
+      fallback: !!hourlyRaw.value?.fallback,
     }
   }
   /* 周 / 月：沿用按天的历史序列 */
@@ -2327,6 +2333,7 @@ onUnmounted(() => {
   border: 1px solid var(--dm-line); border-radius: 10px; padding: 8px 10px;
   background: rgb(var(--v-theme-surface)); min-width: 0;
 }
+.dm-stats__fb { margin-inline-start: 4px; font-style: normal; font-size: .62rem; color: rgb(var(--v-theme-on-surface), .45); }
 .dm-stats__blockhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-block-end: 6px; font-size: .8rem; }
 .dm-stats__blockhead span { font-size: .68rem; color: rgb(var(--v-theme-on-surface), .55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 

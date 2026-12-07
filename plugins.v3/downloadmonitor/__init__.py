@@ -77,7 +77,7 @@ class DownloadMonitor(_PluginBase):
     plugin_desc = "独立页面查看并操作 qB / Transmission 全部下载任务，支持标签筛选、状态统计与封面补全"
     plugin_icon = ""
     plugin_color = "#1976D2"
-    plugin_version = "6.4.9"
+    plugin_version = "6.5.1"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang/MoviePilot-Plugins"
     plugin_config_prefix = "downloadmonitor_"
@@ -1057,9 +1057,41 @@ class DownloadMonitor(_PluginBase):
         }
 
     async def api_hourly(self, day: str = "", site: str = "") -> dict:
-        """按小时的流量增量。day 缺省为今天；site 传站点域名则只算该站。"""
+        """按小时的流量增量。day 缺省为今天；site 传站点域名则只算该站。
+
+        刚过零点时当天可能只有 1 个采样点（做差全是 0），「日」视图会整块空白。
+        因此在指定日期没有任何采样时，自动回退到最近 7 天内有采样的一天，
+        并把真正使用的日期放在 day 字段、原始请求日放在 requestedDay。
+        """
+        from datetime import date as _date, timedelta as _td
+
         target = (day or "").strip() or datetime.now().strftime("%Y-%m-%d")
-        return {"success": True, **self._hourly_series(target, (site or "").strip())}
+        site_key = (site or "").strip()
+        data = self._hourly_series(target, site_key)
+        requested = str(data.get("day") or target)
+        # 判据是「有非零流量」而不是「有采样」：刚过零点当天只有 1 个采样点时，
+        # 做差全部为 0，图表照样空白，必须继续往前回退。
+        def _has_flow(d: Dict[str, Any]) -> bool:
+            for item in d.get("hours") or []:
+                if (item.get("up") or 0) > 0 or (item.get("down") or 0) > 0:
+                    return True
+            return False
+
+        if _has_flow(data):
+            return {"success": True, **data}
+        try:
+            base = _date.fromisoformat(requested)
+        except (TypeError, ValueError):
+            base = _date.today()
+        for back in range(1, 8):
+            alt = (base - _td(days=back)).isoformat()
+            alt_data = self._hourly_series(alt, site_key)
+            if _has_flow(alt_data):
+                alt_data["requestedDay"] = requested
+                alt_data["fallback"] = True
+                logger.info(f"【下载监控】{requested} 无小时采样，回退到 {alt}")
+                return {"success": True, **alt_data}
+        return {"success": True, **data}
 
     @staticmethod
     async def _site_rows_by_day(days: List[str]) -> Dict[str, List[Dict[str, Any]]]:
@@ -1304,7 +1336,9 @@ class DownloadMonitor(_PluginBase):
             "seed_dist": seed_dist,
             "seed_scatter": seed_scatter,
             "history": {
-                "days": labels,
+                # 必须与 up/down 等长：up/down 按 week_days（含今天，span+1 项）生成，
+                # 而 labels 是 week_days[1:]（span 项，增量序列用），直接用会整体错位一天
+                "days": [d[5:].replace("-", "/") for d in week_days],
                 "up": history_up,
                 "down": history_down,
                 "sites": history_sites,
