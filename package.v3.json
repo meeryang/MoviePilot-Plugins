@@ -169,5 +169,17 @@
       "v1.1.0": "改推送通道：从对话接口 8642 换成微信直发 webhook 8766（hermes send），不再走 LLM",
       "v1.1.1": "webhook 增加队列重试：微信 session 未就绪时入队（202），后台每 30s 补推，用户对话后自动送达"
     }
+  },
+  "JavDBScraper": {
+    "name": "JavDB刮削",
+    "description": "按番号从 JavDB 补全已下载影片的封面与元数据（标题/日期/评分）。支持完全覆盖 / 仅更新封面 / 补充缺失三种模式，可自定义定时、刮削目录、排除目录、请求间隔与通知。",
+    "version": "1.0.0",
+    "author": "虾虾",
+    "level": 1,
+    "history": {
+      "v1.0.0": "首发：番号识别（含站点水印容错、FC2 支持）、三模式写入、NFO 生成、封面下载、定时与立即运行、通知"
+    },
+    "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/scraper.png",
+    "repo_url": "https://github.com/meeryang/MoviePilot-Plugins"
   }
 }
