@@ -20,6 +20,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from apscheduler.triggers.cron import CronTrigger
+
+from app.core.config import settings
 from app.sdk.logging import logger
 from app.sdk.plugin import _PluginBase
 from app.sdk.services import DownloaderHelper
@@ -74,7 +77,7 @@ class DownloadMonitor(_PluginBase):
     plugin_desc = "独立页面查看并操作 qB / Transmission 全部下载任务，支持标签筛选、状态统计与封面补全"
     plugin_icon = ""
     plugin_color = "#1976D2"
-    plugin_version = "6.4.4"
+    plugin_version = "6.4.5"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang/MoviePilot-Plugins"
     plugin_config_prefix = "downloadmonitor_"
@@ -939,6 +942,51 @@ class DownloadMonitor(_PluginBase):
             )
         except Exception as exc:  # noqa: BLE001
             logger.warn(f"【下载监控】小时快照写入失败：{exc}")
+
+    def get_service(self) -> List[Dict[str, Any]]:
+        """定时小时采样（与 PT 数据统计同一思路：持续积累累计值快照）。
+
+        PT 的做法是挂在 EventType.SiteRefreshed 事件上复制 MP 的刷新结果；
+        MP 的 eventmanager 只支持同步处理器，而本站点查询是 async，
+        因此这里改用 Cron 定时任务，每 20 分钟采一版，
+        效果等价且不依赖 MP 刷新节奏。
+        """
+        if not self.get_state():
+            return []
+        try:
+            return [{
+                "id": "DownloadMonitor.Hourly",
+                "name": "下载监控·小时流量采样",
+                "trigger": CronTrigger.from_crontab("*/20 * * * *", timezone=settings.TZ),
+                "func": self.hourly_snapshot,
+                "kwargs": {},
+            }]
+        except Exception as exc:  # noqa: BLE001
+            logger.error(f"DownloadMonitor 注册小时采样任务失败：{exc}")
+            return []
+
+    def hourly_snapshot(self) -> None:
+        """定时任务入口（APScheduler 线程池内同步执行）。"""
+        try:
+            import asyncio
+            asyncio.run(self._hourly_snapshot_async())
+        except Exception as exc:  # noqa: BLE001
+            logger.warn(f"DownloadMonitor 小时采样任务失败：{exc}")
+
+    async def _hourly_snapshot_async(self) -> None:
+        """取每站最新一条累计值，按当前小时存快照。"""
+        from datetime import timedelta as _td
+        today = datetime.now().date()
+        days = [(today - _td(days=i)).isoformat() for i in range(1, -1, -1)]
+        by_day = await DownloadMonitor._site_rows_by_day(days)
+        latest: Dict[str, Dict[str, Any]] = {}
+        for _d in days:                       # 旧 → 新，新值覆盖旧值
+            for _r in by_day.get(_d) or []:
+                latest[_r.get("domain") or ""] = _r
+        rows = [v for k, v in latest.items() if k]
+        if rows:
+            self._hourly_capture(rows)
+            logger.debug(f"DownloadMonitor 小时采样：{len(rows)} 个站点")
 
     def _hourly_capture(self, rows: List[Dict[str, Any]]) -> None:
         """把各站当前累计值按「日期+小时」存一份；同一小时内多次调用只保留最后一次读数。"""

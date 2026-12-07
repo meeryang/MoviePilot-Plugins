@@ -2180,11 +2180,13 @@ onUnmounted(() => {
 }
 
 /* ===== 板块 tab（整页模式）===== */
-.dm-tabs { display: flex; justify-content: center; align-items: center; gap: 6px; margin: 2px 0 10px; flex: 0 0 auto; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.dm-tabs { display: flex; justify-content: center; align-items: center; gap: 4px; margin: 2px 0 8px; flex: 0 0 auto; flex-wrap: nowrap; max-width: 100%; overflow: hidden; }
 .dm-tabs::-webkit-scrollbar { display: none; }
 .dm-tab {
-  min-width: 84px; height: 26px; padding: 0 12px; font: inherit; font-size: 12px;
-  border-radius: 8px; border: 1px solid rgba(148, 163, 184, .35);
+  flex: 1 1 0; min-width: 0; max-width: 116px; height: 24px; padding: 0 6px;
+  font: inherit; font-size: 12px; line-height: 1; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+  border-radius: 7px; border: 1px solid rgba(148, 163, 184, .35);
   background: transparent; color: inherit; cursor: pointer; opacity: .72;
   transition: background .18s, opacity .18s, border-color .18s;
 }
