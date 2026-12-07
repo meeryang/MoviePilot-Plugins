@@ -102,50 +102,67 @@
         </div>
       </div>
       <!-- ================= PT 站点数据（新增区块，上方内容未改动） ================= -->
-      <!-- 数据统计：指标卡 + 流量趋势 + 站点排行（参考 PT 数据统计页面版式） -->
+      <!-- 数据统计：8 指标 + 日期条 + 站点/粒度 + 流量折线 + 周期明细 -->
       <div v-if="showStats" class="dm-stats">
         <div class="dm-stats__cards">
           <div v-for="c in statCards" :key="c.label" class="dm-stats__card">
             <span class="dm-stats__label">{{ c.label }}</span>
-            <b class="dm-stats__value" :class="c.cls">{{ c.value }}</b>
-            <small v-if="c.hint" class="dm-stats__hint">{{ c.hint }}</small>
+            <b class="dm-stats__value">{{ c.value }}</b>
+          </div>
+        </div>
+
+        <div v-if="statPeriods.length" class="dm-stats__dates" role="tablist" aria-label="统计周期">
+          <button v-for="(p, i) in statPeriods" :key="p.key" type="button"
+                  class="dm-stats__date" :class="{ on: statSelIdx === i }"
+                  :aria-selected="statSelIdx === i" @click="statSelIdx = i">{{ p.label }}</button>
+        </div>
+
+        <div class="dm-stats__controls">
+          <VSelect v-model="statSiteModel" :items="statSiteOptions" item-title="title" item-value="value"
+                   density="compact" variant="outlined" hide-details
+                   class="dm-stats__site-sel" placeholder="全部站点" />
+          <div class="dm-stats__gran">
+            <button v-for="g in [{ k: 'day', t: '日' }, { k: 'week', t: '周' }, { k: 'month', t: '月' }]"
+                    :key="g.k" type="button" class="dm-stats__gran-btn"
+                    :class="{ on: statGran === g.k }" @click="statGran = g.k">{{ g.t }}</button>
           </div>
         </div>
 
         <div class="dm-stats__block">
           <div class="dm-stats__blockhead">
-            <strong>流量趋势</strong>
-            <span>最近 {{ statDays.length }} 天 · 单位 GB</span>
+            <strong>{{ statChartTitle }}</strong>
+            <span>{{ statCur ? statCur.label : '' }}</span>
           </div>
-          <div v-if="statDays.length" class="dm-stats__chart">
-            <div v-for="(d, i) in statDays" :key="d" class="dm-stats__col">
-              <div class="dm-stats__bars">
-                <i class="up" :style="{ height: statBarPct('up', i) }" :title="statBarTip('up', i)"></i>
-                <i class="down" :style="{ height: statBarPct('down', i) }" :title="statBarTip('down', i)"></i>
-              </div>
-              <span class="dm-stats__day">{{ d }}</span>
+          <div v-if="statChart.hasData" class="dm-stats__chart-wrap">
+            <svg class="dm-stats__svg" viewBox="0 0 1000 260" preserveAspectRatio="none" aria-hidden="true">
+              <path :d="statChart.upPath" class="dm-stats__line up" />
+              <path :d="statChart.downPath" class="dm-stats__line down" />
+            </svg>
+            <div class="dm-stats__xaxis">
+              <span v-for="(t, ti) in statChart.ticks" :key="ti" :style="{ left: (t.x / 1000 * 100) + '%' }">{{ t.label }}</span>
             </div>
           </div>
-          <div v-else class="dm-stats__empty">暂无历史流量数据</div>
+          <div v-else class="dm-stats__empty">暂无该周期数据</div>
           <div class="dm-stats__legend"><i class="up"></i>上传<i class="down"></i>下载</div>
         </div>
 
         <div class="dm-stats__block">
           <div class="dm-stats__blockhead">
-            <strong>站点排行</strong>
-            <span>按总上传排序 · 共 {{ statSites.length }} 站</span>
+            <strong>{{ statSelSite || '全部站点' }}·周期明细</strong>
+            <span>共 {{ statDetail.length }} 站</span>
           </div>
-          <div v-if="statSites.length" class="dm-stats__table">
+          <div v-if="statDetail.length" class="dm-stats__table">
             <div class="dm-stats__tr dm-stats__tr--head">
-              <span>站点</span><span>今日上传</span><span>今日下载</span><span>总上传</span><span>分享率</span><span>做种</span>
+              <span>站点</span><span>累计数据</span><span>周期增量</span><span>分享率</span><span>魔力</span><span>做种数</span><span>做种体积</span>
             </div>
-            <div v-for="s in statSites" :key="s.name" class="dm-stats__tr">
-              <span class="dm-stats__site" :title="s.name">{{ s.name }}</span>
-              <span class="is-up">{{ fmtSize(s.today_up) }}</span>
-              <span class="is-down">{{ fmtSize(s.today_down) }}</span>
-              <span>{{ fmtSize(s.up) }}</span>
-              <span>{{ fmtRatio(s.ratio) }}</span>
-              <span>{{ fmtNum(s.seeding) }}</span>
+            <div v-for="r in statDetail" :key="r.name" class="dm-stats__tr">
+              <span class="dm-stats__site" :title="r.name">{{ r.name }}</span>
+              <span>{{ fmtSize(r.total) }}</span>
+              <span><em class="is-up">↑{{ Number(r.incUp).toFixed(2) }}</em> <em class="is-down">↓{{ Number(r.incDown).toFixed(2) }}</em></span>
+              <span>{{ fmtRatio(r.ratio) }}</span>
+              <span>{{ r.bonus == null ? '—' : fmtNum(r.bonus) }}</span>
+              <span>{{ r.seeding == null ? '—' : fmtNum(r.seeding) }}</span>
+              <span>{{ fmtSize(r.seedingSize) }}</span>
             </div>
           </div>
           <div v-else class="dm-stats__empty">暂无站点数据</div>
@@ -159,14 +176,6 @@
         </div>
 
         <div v-if="siteErr" class="dm-dash__notice">{{ siteErr }}</div>
-
-        <!-- ① 8 个数据版块：2 行 × 4 -->
-        <div v-if="showTraffic" class="dm-pt__grid">
-          <div v-for="c in siteCards" :key="c.label" class="dm-pt__cell">
-            <div class="dm-pt__cell-label">{{ c.label }}</div>
-            <div class="dm-pt__cell-value">{{ c.value }}</div>
-          </div>
-        </div>
 
         <!-- 站点筛选与 TOP N / 区间：置于 8 个数据框下方 -->
 
@@ -1089,41 +1098,148 @@ function toGb(bytes) {
 }
 const pieUpNum = computed(() => toGb(siteSummary.value.today_up))
 
-/* ---------- 数据统计：指标卡 / 流量趋势 / 站点排行 ---------- */
-const STAT_DAYS = 14                      // 趋势图最多展示最近 14 天
+/* ---------- 数据统计：8 指标 + 日期条 + 站点/粒度 + 折线图 + 周期明细 ---------- */
+const STAT_PW = 1000               // 折线图 viewBox 宽
+const STAT_PH = 260                // 折线图 viewBox 高
+const STAT_PAD = 20                // 上下留白
+const statGran = ref('day')        // day | week | month
+const statSelSite = ref(null)      // null = 全部站点
+const statSelIdx = ref(0)          // 日期条选中项索引（0 = 最新）
+
+const yearNow = new Date().getFullYear()
+function fullDate(md) {
+  const parts = String(md || '').split('/')
+  if (parts.length !== 2) return String(md || '')
+  return `${yearNow}-${String(parts[0]).padStart(2, '0')}-${String(parts[1]).padStart(2, '0')}`
+}
+const historyDaysAll = computed(() => historyRaw.value?.days || [])
+
+/* 8 个指标：由「流量分布」迁移过来 */
 const statCards = computed(() => {
   const s = siteSummary.value || {}
   return [
-    { label: '总上传', value: fmtSize(s.up), cls: 'is-up' },
-    { label: '总下载', value: fmtSize(s.down), cls: 'is-down' },
-    { label: '总分享率', value: fmtRatio(s.ratio), cls: '' },
-    { label: '今日上传', value: fmtSize(s.today_up), cls: 'is-up' },
-    { label: '今日下载', value: fmtSize(s.today_down), cls: 'is-down' },
-    { label: '做种数', value: fmtNum(s.seeding), hint: s.seeding_size ? `共 ${fmtSize(s.seeding_size)}` : '' },
-    { label: '站点数', value: fmtNum(s.sites), hint: s.sites ? '已同步站点' : '' },
+    { label: '上传总量', value: fmtSize(s.up) },
+    { label: '下载总量', value: fmtSize(s.down) },
+    { label: '今日上传', value: fmtSize(s.today_up) },
+    { label: '今日下载', value: fmtSize(s.today_down) },
+    { label: '总做种数', value: s.seeding == null ? '—' : fmtNum(s.seeding) },
+    { label: '总做种体积', value: fmtSize(s.seeding_size) },
+    { label: '站点数量', value: s.sites == null ? '—' : fmtNum(s.sites) },
+    { label: '平均分享率', value: s.ratio == null ? '—' : Number(s.ratio).toFixed(2) },
   ]
 })
-const statDays = computed(() => (historyRaw.value?.days || []).slice(-STAT_DAYS))
-const statUp = computed(() => (historyRaw.value?.up || []).slice(-STAT_DAYS))
-const statDown = computed(() => (historyRaw.value?.down || []).slice(-STAT_DAYS))
-const statPeak = computed(() => {
-  const vals = [...statUp.value, ...statDown.value].map(v => Number(v) || 0)
-  return Math.max(1, ...vals)
+
+/* 日期条：日=逐天（新→旧）；周=每 7 天一段；月=逐月。左侧恒为最新 */
+const statPeriods = computed(() => {
+  const days = historyDaysAll.value
+  if (!days.length) return []
+  const out = []
+  if (statGran.value === 'day') {
+    for (let i = days.length - 1; i >= 0; i--) out.push({ key: `d${i}`, label: fullDate(days[i]), idx: i, end: i })
+  } else if (statGran.value === 'week') {
+    for (let end = days.length - 1; end >= 0; end -= 7) {
+      const start = Math.max(0, end - 6)
+      out.push({ key: `w${end}`, label: `${fullDate(days[start])} ~ ${fullDate(days[end])}`, idx: end, end })
+    }
+  } else {
+    const seen = new Set()
+    for (let i = days.length - 1; i >= 0; i--) {
+      const mon = String(days[i]).slice(0, 2)
+      if (seen.has(mon)) continue
+      seen.add(mon)
+      out.push({ key: `m${mon}`, label: `${yearNow}-${String(mon).padStart(2, '0')}`, idx: i, end: i })
+    }
+  }
+  return out
 })
-function statBarPct(kind, i) {
-  const arr = kind === 'up' ? statUp.value : statDown.value
-  const v = Number(arr[i]) || 0
-  // 有量时至少给 4% 高度，保证零头也能看见
-  return `${v > 0 ? Math.max(4, Math.round((v / statPeak.value) * 100)) : 0}%`
-}
-function statBarTip(kind, i) {
-  const arr = kind === 'up' ? statUp.value : statDown.value
-  return `${kind === 'up' ? '上传' : '下载'} ${Number(arr[i] || 0).toFixed(2)} GB`
-}
-const statSites = computed(() => {
-  const rows = siteRows.value || []
-  return [...rows].sort((a, b) => (Number(b.up) || 0) - (Number(a.up) || 0))
+const statCur = computed(() => statPeriods.value[statSelIdx.value] || statPeriods.value[0] || null)
+
+/* 当前周期的数据区间 [start, end]，用于算周期增量与折线取点 */
+const statRange = computed(() => {
+  const cur = statCur.value
+  if (!cur) return { start: 0, end: 0 }
+  if (statGran.value === 'day') return { start: cur.end, end: cur.end }
+  if (statGran.value === 'week') return { start: Math.max(0, cur.end - 6), end: cur.end }
+  const days = historyDaysAll.value
+  const mon = String(days[cur.end] || '').slice(0, 2)
+  let start = cur.end
+  while (start > 0 && String(days[start - 1] || '').slice(0, 2) === mon) start--
+  return { start, end: cur.end }
 })
+
+/* 站点下拉选项 */
+const statSiteOptions = computed(() => [
+  { title: '全部站点', value: '__all__' },
+  ...(siteRows.value || []).map(r => ({ title: r.name, value: r.name })),
+])
+const statSiteModel = computed({
+  get: () => statSelSite.value === null ? '__all__' : statSelSite.value,
+  set: (v) => { statSelSite.value = v === '__all__' ? null : v },
+})
+
+/* 折线图：取所选站点（或全部）在该周期内的 up/down 序列 */
+const statChart = computed(() => {
+  const raw = historyRaw.value || {}
+  const { start, end } = statRange.value
+  let upSrc, downSrc, keySrc
+  if (statSelSite.value === null) {
+    upSrc = raw.up || []
+    downSrc = raw.down || []
+    keySrc = historyDaysAll.value
+  } else {
+    const row = (raw.sites || []).find(x => x.name === statSelSite.value)
+    upSrc = row?.up || []
+    downSrc = row?.down || []
+    keySrc = historyDaysAll.value
+  }
+  const up = upSrc.slice(start, end + 1).map(v => Number(v) || 0)
+  const down = downSrc.slice(start, end + 1).map(v => Number(v) || 0)
+  const keys = keySrc.slice(start, end + 1).map(fullDate)
+  const peak = Math.max(1, ...up, ...down)
+  const mk = (vals) => {
+    if (!vals.length) return ''
+    const pts = vals.map((v, i) => ({
+      x: vals.length > 1 ? (i / (vals.length - 1)) * STAT_PW : STAT_PW / 2,
+      y: STAT_PH - STAT_PAD - (v / peak) * (STAT_PH - STAT_PAD * 2),
+    }))
+    return smoothPath(pts)
+  }
+  const ticks = keys.length <= 8
+    ? keys.map((k, i) => ({ label: k.slice(5), x: keys.length > 1 ? (i / (keys.length - 1)) * STAT_PW : STAT_PW / 2 }))
+    : Array.from({ length: 6 }, (_, i) => {
+        const idx = Math.round((i * (keys.length - 1)) / 5)
+        return { label: keys[idx].slice(5), x: (idx / (keys.length - 1)) * STAT_PW }
+      })
+  return { upPath: mk(up), downPath: mk(down), ticks, peak, count: up.length, hasData: up.length > 0 }
+})
+const statChartTitle = computed(() => `${statSelSite.value || '全部站点'}·${statGran.value === 'day' ? '每日' : statGran.value === 'week' ? '每周' : '每月'}流量`)
+
+/* 周期明细表 */
+const statDetail = computed(() => {
+  const raw = historyRaw.value || {}
+  const { start, end } = statRange.value
+  let rows = siteRows.value || []
+  if (statSelSite.value !== null) rows = rows.filter(r => r.name === statSelSite.value)
+  return rows.map(r => {
+    const hist = (raw.sites || []).find(x => x.name === r.name)
+    const segUp = hist ? (hist.up || []).slice(start, end + 1) : []
+    const segDown = hist ? (hist.down || []).slice(start, end + 1) : []
+    const incUp = segUp.reduce((a, b) => a + (Number(b) || 0), 0)
+    const incDown = segDown.reduce((a, b) => a + (Number(b) || 0), 0)
+    return {
+      name: r.name,
+      total: r.up,                                   // 累计数据（上传总量）
+      incUp, incDown,
+      ratio: r.ratio,
+      bonus: r.bonus,
+      seeding: r.seeding,
+      seedingSize: r.seeding_size,
+    }
+  }).sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0))
+})
+
+/* 切换粒度时把日期条选回最新 */
+watch(statGran, () => { statSelIdx.value = 0 })
 const pieDownNum = computed(() => toGb(siteSummary.value.today_down))
 
 /* 圆环右侧 TOP6：站点名 + 今日上传/下载（GB），色点与环上扇区同色 */
@@ -1911,9 +2027,10 @@ onUnmounted(() => {
 }
 
 /* ===== 板块 tab（整页模式）===== */
-.dm-tabs { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 2px 0 14px; flex: 0 0 auto; }
+.dm-tabs { display: flex; justify-content: center; align-items: center; gap: 6px; margin: 2px 0 10px; flex: 0 0 auto; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.dm-tabs::-webkit-scrollbar { display: none; }
 .dm-tab {
-  min-width: 104px; height: 30px; padding: 0 16px; font: inherit; font-size: 13px;
+  min-width: 84px; height: 26px; padding: 0 12px; font: inherit; font-size: 12px;
   border-radius: 8px; border: 1px solid rgba(148, 163, 184, .35);
   background: transparent; color: inherit; cursor: pointer; opacity: .72;
   transition: background .18s, opacity .18s, border-color .18s;
@@ -1954,44 +2071,85 @@ onUnmounted(() => {
 .dm-pt__legend i { width: 8px; height: 3px; border-radius: 2px; display: inline-block; margin-left: 6px; }
 
 /* ---------- 数据统计板块 ---------- */
-.dm-stats { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
-.dm-stats__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 10px; }
+.dm-stats { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; min-width: 0; }
+.dm-stats__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 .dm-stats__card {
   display: flex; flex-direction: column; gap: 1px; min-inline-size: 0;
-  border: 1px solid var(--dm-line); border-radius: 12px; padding: 9px 11px;
+  border: 1px solid var(--dm-line); border-radius: 10px; padding: 7px 10px;
   background: rgb(var(--v-theme-surface));
 }
-.dm-stats__label { font-size: .72rem; color: rgb(var(--v-theme-on-surface), .6); }
-.dm-stats__value { font-size: 1.02rem; font-weight: 750; line-height: 1.25; overflow-wrap: anywhere; }
-.dm-stats__value.is-up, .dm-stats__tr .is-up { color: #16a34a; }
-.dm-stats__value.is-down, .dm-stats__tr .is-down { color: #dc2626; }
-.dm-stats__hint { font-size: .66rem; color: rgb(var(--v-theme-on-surface), .5); }
+.dm-stats__label { font-size: .7rem; color: rgb(var(--v-theme-on-surface), .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-stats__value { font-size: .95rem; font-weight: 750; line-height: 1.3; overflow-wrap: anywhere; }
+
+/* 日期条：横向滚动，左侧恒为最新 */
+.dm-stats__dates {
+  display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden;
+  padding-block-end: 4px; scrollbar-width: thin;
+}
+.dm-stats__dates::-webkit-scrollbar { block-size: 5px; }
+.dm-stats__dates::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, .4); border-radius: 3px; }
+.dm-stats__date {
+  flex: 0 0 auto; white-space: nowrap; cursor: pointer; font: inherit;
+  font-size: .72rem; padding: 4px 9px; border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, .35); background: transparent;
+  color: inherit; opacity: .72; transition: all .16s;
+}
+.dm-stats__date:hover { opacity: 1; border-color: rgb(var(--v-theme-primary)); }
+.dm-stats__date.on {
+  opacity: 1; border-color: rgb(var(--v-theme-primary));
+  background: rgba(var(--v-theme-primary), .12); color: rgb(var(--v-theme-primary)); font-weight: 650;
+}
+
+/* 站点下拉 + 日周月 */
+.dm-stats__controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dm-stats__site-sel { max-inline-size: 220px; flex: 0 1 220px; min-inline-size: 130px; }
+.dm-stats__site-sel :deep(.v-field) { font-size: .78rem; }
+.dm-stats__gran { display: inline-flex; gap: 0; border: 1px solid rgba(148, 163, 184, .35); border-radius: 8px; overflow: hidden; }
+.dm-stats__gran-btn {
+  font: inherit; font-size: .74rem; padding: 4px 14px; cursor: pointer;
+  background: transparent; color: inherit; opacity: .72; border: 0; transition: all .16s;
+}
+.dm-stats__gran-btn + .dm-stats__gran-btn { border-inline-start: 1px solid rgba(148, 163, 184, .35); }
+.dm-stats__gran-btn:hover { opacity: 1; }
+.dm-stats__gran-btn.on { opacity: 1; background: rgba(var(--v-theme-primary), .14); color: rgb(var(--v-theme-primary)); font-weight: 650; }
+
 .dm-stats__block {
-  border: 1px solid var(--dm-line); border-radius: 12px; padding: 9px 11px;
-  background: rgb(var(--v-theme-surface));
+  border: 1px solid var(--dm-line); border-radius: 10px; padding: 8px 10px;
+  background: rgb(var(--v-theme-surface)); min-width: 0;
 }
-.dm-stats__blockhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-block-end: 8px; font-size: .82rem; }
-.dm-stats__blockhead span { font-size: .7rem; color: rgb(var(--v-theme-on-surface), .55); }
-.dm-stats__chart { display: flex; align-items: flex-end; gap: 3px; block-size: 132px; }
-.dm-stats__col { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 3px; min-inline-size: 0; }
-.dm-stats__bars { inline-size: 100%; block-size: 112px; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
-.dm-stats__bars i { display: block; inline-size: 44%; border-radius: 3px 3px 0 0; transition: height .25s ease; }
-.dm-stats__bars i.up { background: #16a34a; }
-.dm-stats__bars i.down { background: #dc2626; }
-.dm-stats__day { font-size: .6rem; color: rgb(var(--v-theme-on-surface), .5); white-space: nowrap; }
-.dm-stats__legend { display: flex; gap: 12px; justify-content: flex-end; align-items: center; margin-block-start: 6px; font-size: .68rem; color: rgb(var(--v-theme-on-surface), .55); }
+.dm-stats__blockhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-block-end: 6px; font-size: .8rem; }
+.dm-stats__blockhead span { font-size: .68rem; color: rgb(var(--v-theme-on-surface), .55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 折线图 */
+.dm-stats__chart-wrap { position: relative; padding-block-end: 16px; }
+.dm-stats__svg { display: block; inline-size: 100%; block-size: 150px; }
+.dm-stats__line { fill: none; stroke-width: 2.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.dm-stats__line.up { stroke: #16a34a; }
+.dm-stats__line.down { stroke: #dc2626; }
+.dm-stats__xaxis { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 14px; }
+.dm-stats__xaxis span {
+  position: absolute; transform: translateX(-50%); font-size: .6rem; white-space: nowrap;
+  color: rgb(var(--v-theme-on-surface), .5);
+}
+.dm-stats__legend { display: flex; gap: 12px; justify-content: flex-end; align-items: center; margin-block-start: 4px; font-size: .68rem; color: rgb(var(--v-theme-on-surface), .55); }
 .dm-stats__legend i { display: inline-block; inline-size: 9px; block-size: 9px; border-radius: 2px; margin-inline-end: 3px; }
 .dm-stats__legend i.up { background: #16a34a; }
 .dm-stats__legend i.down { background: #dc2626; }
-.dm-stats__table { display: flex; flex-direction: column; font-size: .78rem; }
+
+/* 周期明细表：7 列 */
+.dm-stats__table { display: flex; flex-direction: column; font-size: .76rem; }
 .dm-stats__tr {
-  display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(5, minmax(0, 1fr));
+  display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, .7fr) minmax(0, .8fr) minmax(0, .7fr) minmax(0, 1fr);
   gap: 6px; padding: 5px 4px; align-items: center;
   border-block-end: 1px solid var(--dm-line);
 }
-.dm-stats__tr--head { font-size: .7rem; font-weight: 600; color: rgb(var(--v-theme-on-surface), .55); }
+.dm-stats__tr--head { font-size: .68rem; font-weight: 600; color: rgb(var(--v-theme-on-surface), .55); }
 .dm-stats__tr:last-child { border-block-end: 0; }
 .dm-stats__tr > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-stats__tr em { font-style: normal; font-size: .72rem; }
+.dm-stats__tr .is-up { color: #16a34a; }
+.dm-stats__tr .is-down { color: #dc2626; }
 .dm-stats__site { font-weight: 600; }
-.dm-stats__empty { padding: 14px 4px; text-align: center; font-size: .76rem; color: rgb(var(--v-theme-on-surface), .5); }
+.dm-stats__empty { padding: 12px 4px; text-align: center; font-size: .74rem; color: rgb(var(--v-theme-on-surface), .5); }
+
 </style>
