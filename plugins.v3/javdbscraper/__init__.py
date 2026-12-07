@@ -29,7 +29,7 @@ class JavDBScraper(_PluginBase):
     plugin_name = "JavDB刮削"
     plugin_desc = "按番号从 JavDB 补全已下载影片的封面与元数据，支持三种写入模式、自定义定时与通知。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/scraper.png"
-    plugin_version = "1.2.3"
+    plugin_version = "1.2.5"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang"
     plugin_config_prefix = "javdbscraper_"
@@ -203,16 +203,61 @@ class JavDBScraper(_PluginBase):
         pass
 
     def get_api(self) -> List[Dict[str, Any]]:
-        """探索页数据接口。"""
-        return [{
-            "path": "/discover",
-            "endpoint": self.discover,
-            "methods": ["GET"],
-            "auth": "bear",
-            "summary": "JAVDB 探索",
-            "description": "按关键词或番号检索 JavDB，返回 MediaInfo 列表",
-            "response_model": schemas.Response[List[schemas.MediaInfo]],
-        }]
+        """探索页数据接口 + 封面代理。"""
+        return [
+            {
+                "path": "/discover",
+                "endpoint": self.discover,
+                "methods": ["GET"],
+                "auth": "bear",
+                "summary": "JAVDB 探索",
+                "description": "按关键词或番号检索 JavDB，返回 MediaInfo 列表",
+                "response_model": schemas.Response[List[schemas.MediaInfo]],
+            },
+            {
+                "path": "/cover",
+                "endpoint": self.cover_proxy,
+                "methods": ["GET"],
+                "auth": "none",
+                "summary": "JAVDB 封面代理",
+                "description": "受限域名转发，解决图床被地区封锁 / 防盗链导致封面不显示",
+            },
+        ]
+
+    async def cover_proxy(self, url: str = Query("", description="封面地址")):
+        """封面代理：只允许 JavDB 图床域名，后端拉取后直接回传二进制。"""
+        from fastapi import Response as FastResponse
+        from urllib.parse import urlparse
+
+        raw = (url or "").strip()
+        if not raw:
+            return FastResponse(status_code=400)
+        # 安全：仅允许 JavDB 自家图床，避免被当成任意 URL 代理（SSRF）
+        host = (urlparse(raw).hostname or "").lower()
+        if not any(host == d or host.endswith("." + d) for d in ("jdbstatic.com", "javdb.com")):
+            logger.warn(f"【JavDB刮削】封面代理拒绝非白名单域名：{host}")
+            return FastResponse(status_code=403)
+        try:
+            res = RequestUtils(
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                                  "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    "Referer": self._javdb_host or "https://javdb.com",
+                },
+                proxies=self._proxies(),
+                timeout=25,
+            ).get_res(raw)
+            if not res or res.status_code != 200 or not res.content:
+                logger.warn(f"【JavDB刮削】封面代理拉取失败：{raw}")
+                return FastResponse(status_code=502)
+            return FastResponse(
+                content=res.content,
+                media_type=res.headers.get("Content-Type", "image/jpeg"),
+                headers={"Cache-Control": "public, max-age=604800"},
+            )
+        except Exception as err:
+            logger.error(f"【JavDB刮削】封面代理异常：{err}")
+            return FastResponse(status_code=502)
 
     def get_service(self) -> List[Dict[str, Any]]:
         """注册定时刮削服务。"""
@@ -305,7 +350,11 @@ class JavDBScraper(_PluginBase):
                 original_title=clean_title or number,
                 year=date[:4] if date else None,
                 release_date=date or None,
-                poster_path=cover or None,
+                poster_path=(
+                    f"/api/v1/plugin/JavDBScraper/cover?url={quote(cover, safe='')}"
+                    f"&apikey={getattr(settings, 'API_TOKEN', '') or ''}"
+                    if cover else None
+                ),
                 vote_average=vote,
                 overview=clean_title or None,
                 detail_link=f"{self._javdb_host}{href}",
