@@ -169,7 +169,10 @@
               <span>站点</span><span>累计数据</span><span>周期增量</span><span>分享率</span><span>魔力</span><span>做种数</span><span>做种体积</span>
             </div>
             <div v-for="r in statDetail" :key="r.name" class="dm-stats__tr">
-              <span class="dm-stats__site" :title="r.name">{{ r.name }}</span>
+              <span class="dm-stats__site" :title="r.domain || r.name">
+                <a v-if="r.domain" class="dm-jump" :href="'https://' + r.domain" target="_blank" rel="noopener noreferrer">{{ r.name }}<svg class="dm-jump__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+                <template v-else>{{ r.name }}</template>
+              </span>
               <span>{{ fmtSize(r.total) }}</span>
               <span><em class="is-up">↑{{ Number(r.incUp).toFixed(2) }}</em> <em class="is-down">↓{{ Number(r.incDown).toFixed(2) }}</em></span>
               <span>{{ fmtRatio(r.ratio) }}</span>
@@ -381,7 +384,10 @@
             <!-- 站点名：加粗，圆点与图表配色同源 -->
             <div class="dm-pt__card-head">
               <i :style="{ background: dlColor(s.name) }" />
-              <b :style="{ color: dlColor(s.name) }">{{ s.name }}</b>
+              <a v-if="s.domain" class="dm-jump" :href="'https://' + s.domain" target="_blank" rel="noopener noreferrer" :title="'打开 ' + s.domain">
+                <b>{{ s.name }}</b><svg class="dm-jump__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </a>
+              <b v-else>{{ s.name }}</b>
             </div>
 
             <div class="dm-pt__card-sep" />
@@ -1257,6 +1263,7 @@ const statDetail = computed(() => {
     const hist = (raw.sites || []).find(x => x.name === r.name)
     return {
       name: r.name,
+      domain: r.domain || '',
       total: Number(r.up) || 0,
       incUp: hist ? statDeltaAt(hist.up, start, end) : 0,
       incDown: hist ? statDeltaAt(hist.down, start, end) : 0,
@@ -2364,7 +2371,16 @@ onUnmounted(() => {
 .dm-stats__tr em { font-style: normal; font-size: .72rem; }
 .dm-stats__tr .is-up { color: #16a34a; }
 .dm-stats__tr .is-down { color: #dc2626; }
+/* 站点名跳转链接：MP 紫 + 外链小图标 */
+.dm-jump {
+  display: inline-flex; align-items: center; gap: 3px; max-inline-size: 100%;
+  color: rgb(var(--v-theme-primary)); text-decoration: none;
+}
+.dm-jump:hover { text-decoration: underline; }
+.dm-jump > b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-jump__icon { inline-size: 10px; block-size: 10px; flex: 0 0 auto; opacity: .85; }
 .dm-stats__site { font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-inline-size: 78px; }
+.dm-stats__site .dm-jump { white-space: nowrap; overflow: hidden; }
 .dm-stats__empty { padding: 12px 4px; text-align: center; font-size: .74rem; color: rgb(var(--v-theme-on-surface), .5); }
 
 </style>
