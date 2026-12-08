@@ -388,9 +388,9 @@
             <div class="dm-pt__card-head">
               <i :style="{ background: dlColor(s.name) }" />
               <a v-if="s.domain" class="dm-jump" :href="'https://' + s.domain" target="_blank" rel="noopener noreferrer" :title="'打开 ' + s.domain">
-                <b>{{ s.name }}</b><svg class="dm-jump__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <b :style="{ color: dlColor(s.name) }">{{ s.name }}</b><svg class="dm-jump__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </a>
-              <b v-else>{{ s.name }}</b>
+              <b v-else :style="{ color: dlColor(s.name) }">{{ s.name }}</b>
             </div>
 
             <div class="dm-pt__card-sep" />
@@ -2381,11 +2381,16 @@ onUnmounted(() => {
 /* 站点名跳转链接：MP 紫 + 外链小图标 */
 .dm-jump {
   display: inline-flex; align-items: center; gap: 3px; max-inline-size: 100%;
-  color: rgb(var(--v-theme-primary)); text-decoration: none;
+  /* 文字沿用原色（站点数据用 dlColor 站点色、明细用默认色），紫色只给图标 */
+  color: inherit; text-decoration: none;
 }
 .dm-jump:hover { text-decoration: underline; }
 .dm-jump > b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dm-jump__icon { inline-size: 10px; block-size: 10px; flex: 0 0 auto; opacity: .85; }
+.dm-jump__icon {
+  inline-size: 10px; block-size: 10px; flex: 0 0 auto; opacity: .9;
+  /* 跳转图标固定用 MP 紫，不跟随文字颜色 */
+  color: rgb(var(--v-theme-primary));
+}
 .dm-stats__site { font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-inline-size: 78px; }
 .dm-stats__site .dm-jump { white-space: nowrap; overflow: hidden; }
 .dm-stats__empty { padding: 12px 4px; text-align: center; font-size: .74rem; color: rgb(var(--v-theme-on-surface), .5); }
