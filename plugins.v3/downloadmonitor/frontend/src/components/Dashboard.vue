@@ -173,8 +173,9 @@
             </div>
             <div v-for="r in statDetail" :key="r.name" class="dm-stats__tr">
               <span class="dm-stats__site" :title="r.domain || r.name">
+                <i class="dm-stats__dot" :style="{ background: dlColor(r.name) }" />
                 <a v-if="r.domain" class="dm-jump" :href="'https://' + r.domain" target="_blank" rel="noopener noreferrer">{{ r.name }}<svg class="dm-jump__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-                <template v-else>{{ r.name }}</template>
+                <span v-else class="dm-stats__name">{{ r.name }}</span>
               </span>
               <span>{{ fmtSize(r.total) }}</span>
               <span><em class="is-up">↑{{ Number(r.incUp).toFixed(2) }}</em> <em class="is-down">↓{{ Number(r.incDown).toFixed(2) }}</em></span>
@@ -1046,6 +1047,13 @@ const statSelSite = ref(null)      // null = 全部站点
 const statSelIdx = ref(0)          // 日期条选中项索引（0 = 最新）
 
 const yearNow = new Date().getFullYear()
+function shortDate(md) {
+  /* "12/02" -> "12.2"：横轴标签简化成 月.日 */
+  const t = String(md || '')
+  const mm = t.slice(0, 2)
+  const dd = Number(t.slice(3))
+  return (mm && Number.isFinite(dd)) ? `${mm}.${dd}` : t
+}
 function fullDate(md) {
   const parts = String(md || '').split('/')
   if (parts.length !== 2) return String(md || '')
@@ -1199,9 +1207,11 @@ function statTicks(keys) {
 
 const statChart = computed(() => {
   /* Y 轴刻度：与流量分布折线图同一套 axisScale + 同样的 y 映射 */
-  const axisOf = (vals) => {
-    const sc = axisScale(Math.max(0, ...vals))
-    const yOf = (v) => STAT_PH - STAT_PAD - (v / sc.top) * (STAT_PH - STAT_PAD * 2)
+  const axisOf = (vals, n) => {
+    const sc = axisScale(Math.max(0, ...vals), n)
+    /* 等分整幅高度：去掉上下 PAD，刻度线正好把绘图区切成 sc.list.length 个等高格子，
+       否则首末格只有 PAD 高、中间格 44px 高，方框大小不一致 */
+    const yOf = (v) => STAT_PH - (v / sc.top) * STAT_PH
     const list = sc.list.map(v => ({ v, y: yOf(v).toFixed(1), pct: (yOf(v) / STAT_PH) * 100 })).reverse()
     return { top: sc.top, list }
   }
@@ -1211,13 +1221,15 @@ const statChart = computed(() => {
     const up = hrs.map(h => Number(h.up) || 0)
     const down = hrs.map(h => Number(h.down) || 0)
     const keys = hrs.map(h => String(h.hour || '').slice(0, 2))
-    const sc = axisOf([...up, ...down])
+    const ticks = statTicks(keys)
+    /* 纵轴刻度数 = 横轴标签数 → 网格呈方阵，每个背景方框等宽等高 */
+    const sc = axisOf([...up, ...down], ticks.length)
     const peak = sc.top                       /* 曲线与刻度同基准 */
     const hasData = up.some(v => v > 0) || down.some(v => v > 0)
     const used = String(hourlyRaw.value?.day || '')
     return {
       upPath: statPath(up, peak), downPath: statPath(down, peak),
-      ticks: statTicks(keys), axis: sc.list, peak, hasData,
+      ticks, axis: sc.list, peak, hasData,
       xUnit: 'GB/小时',
       dataDay: used ? used.slice(5).replace('-', '/') : '',
       fallback: !!hourlyRaw.value?.fallback,
@@ -1237,12 +1249,13 @@ const statChart = computed(() => {
   }
   const up = upSrc.slice(start, end + 1).map(v => Number(v) || 0)
   const down = downSrc.slice(start, end + 1).map(v => Number(v) || 0)
-  const keys = historyDaysAll.value.slice(start, end + 1).map(fullDate)
-  const sc = axisOf([...up, ...down])
+  const keys = historyDaysAll.value.slice(start, end + 1).map(shortDate)   /* 横轴简化成 月.日 */
+  const ticks = statTicks(keys)
+  const sc = axisOf([...up, ...down], ticks.length)
   const peak = sc.top
   return {
     upPath: statPath(up, peak), downPath: statPath(down, peak),
-    ticks: statTicks(keys), axis: sc.list, peak, hasData: up.length > 0,
+    ticks, axis: sc.list, peak, hasData: up.length > 0,
     xUnit: 'GB/日期',
   }
 })
@@ -1371,13 +1384,26 @@ function spreadLabels(items) {
   }))
 }
 
-function axisScale(max) {
+function axisScale(max, targetN) {
   const m = Math.max(0, Number(max || 0))
-  const steps = [1, 2, 5, 10, 25, 50, 100, 200, 500, 1000]
-  let step = steps[steps.length - 1]
-  for (const st of steps) { if (Math.ceil(m / st) <= AXIS_MIN_TICKS) { step = st; break } }
-  const n = Math.min(Math.max(1, Math.ceil(m / step)), AXIS_MIN_TICKS - 1)
-  return { top: step * n, list: Array.from({ length: n }, (_, i) => (i + 1) * step) }
+  if (!targetN) {
+    /* 旧行为（流量分布图沿用）：步长取整档，刻度数封顶 AXIS_MIN_TICKS-1 */
+    const steps = [1, 2, 5, 10, 25, 50, 100, 200, 500, 1000]
+    let step = steps[steps.length - 1]
+    for (const st of steps) { if (Math.ceil(m / st) <= AXIS_MIN_TICKS) { step = st; break } }
+    const n2 = Math.min(Math.max(1, Math.ceil(m / step)), AXIS_MIN_TICKS - 1)
+    return { top: step * n2, list: Array.from({ length: n2 }, (_, i) => (i + 1) * step) }
+  }
+  /* 指定刻度数：按 1/1.5/2/2.5/3/4/5/6/8/10 ×10^k 选最小够用的步长，
+     正好切成 targetN 个等高格子，顶值也不会远离实际峰值 */
+  const want = Math.max(2, Math.round(Number(targetN)))
+  if (m <= 0) return { top: want, list: Array.from({ length: want }, (_, i) => i + 1) }
+  const raw = m / want
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)))
+  let step = mag * 10
+  for (const k of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) { if (mag * k >= raw) { step = mag * k; break } }
+  const list = Array.from({ length: want }, (_, i) => Math.round((i + 1) * step * 100) / 100)
+  return { top: list[list.length - 1], list }
 }
 
 /* 饼心数值：数字粗体加大，GB 小号灰色 */
@@ -2318,7 +2344,16 @@ onUnmounted(() => {
 /* 站点下拉 + 日周月 */
 /* 站点下拉 + 日/周/月 排成一行（不换行） */
 .dm-stats__controls { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-inline-size: 0; }
-.dm-stats__site-sel { flex: 1 1 auto; min-inline-size: 0; max-inline-size: 170px; }
+.dm-stats__site-sel {
+  flex: 1 1 auto; min-inline-size: 0; max-inline-size: 170px;
+  /* 高度与右侧「日/周/月」按钮组（.74rem + 4px padding ≈ 24px）严格对齐 */
+  --v-input-control-height: 24px;
+  --v-field-input-min-height: 24px;
+}
+.dm-stats__site-sel :deep(.v-field) { border-radius: 8px; }
+.dm-stats__site-sel :deep(.v-field__input) { min-block-size: 24px; padding-block: 0; font-size: .74rem; }
+.dm-stats__site-sel :deep(.v-field__append-inner) { padding-block: 0; }
+.dm-stats__site-sel :deep(.v-select__selection) { font-size: .74rem; }
 .dm-stats__site-sel :deep(.v-field) { font-size: .78rem; }
 .dm-stats__gran { flex: 0 0 auto; display: inline-flex; gap: 0; border: 1px solid rgba(148, 163, 184, .35); border-radius: 8px; overflow: hidden; }
 .dm-stats__gran-btn {
@@ -2339,8 +2374,13 @@ onUnmounted(() => {
 
 /* 折线图 */
 /* 图表：照「流量分布」折线图版式 —— 左侧刻度列 + 横纵网格 + 画布 + 底部刻度 */
-.dm-stats__chart-wrap { display: flex; gap: 6px; block-size: 168px; min-inline-size: 0; }
+.dm-stats__chart-wrap { display: flex; gap: 6px; block-size: 252px; min-inline-size: 0; }   /* 原 168px，按需求 +50% */
 .dm-stats__ylab { flex: 0 0 auto; inline-size: 40px; position: relative; font-size: .6rem; color: rgb(var(--v-theme-on-surface), .5); font-variant-numeric: tabular-nums; }
+.dm-stats__ylab > span {
+  /* 刻度数值绝对定位到对应高度；右对齐，和下方 GB/xx 单位同一条右基线 */
+  position: absolute; inset-inline-end: 4px; transform: translateY(-50%);
+  white-space: nowrap; line-height: 1;
+}
 .dm-stats__ylab > span { position: absolute; inset-inline-end: 0; transform: translateY(-50%); white-space: nowrap; }
 .dm-stats__plot { flex: 1 1 auto; min-inline-size: 0; display: flex; flex-direction: column; }
 .dm-stats__canvas { flex: 1 1 auto; min-block-size: 0; }
@@ -2349,12 +2389,20 @@ onUnmounted(() => {
 .dm-stats__line { fill: none; stroke-width: 2.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
 .dm-stats__line.up { stroke: #3b82f6; }
 .dm-stats__line.down { stroke: #10b981; stroke-dasharray: 4 3; }
-.dm-stats__xaxis { position: relative; flex: 0 0 auto; block-size: 15px; font-size: .6rem; color: rgb(var(--v-theme-on-surface), .5); font-variant-numeric: tabular-nums; }
+.dm-stats__xaxis { position: relative; flex: 0 0 auto; block-size: 26px; font-size: .6rem; color: rgb(var(--v-theme-on-surface), .5); font-variant-numeric: tabular-nums; }
 .dm-stats__xaxis > span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
-.dm-stats__xaxis > span.dm-stats__xunit { inset-inline-start: 0; transform: none; color: rgb(var(--v-theme-on-surface), .38); }
+.dm-stats__xaxis > span.dm-stats__xunit {
+  /* 单位文字右对齐纵轴刻度数值：移出绘图区，右边缘贴住 plot 左沿 */
+  inset-inline-start: auto; inset-inline-end: calc(100% + 4px); transform: none;
+  color: rgb(var(--v-theme-on-surface), .38); font-size: .58rem;
+}
 .dm-stats__xaxis span {
-  position: absolute; transform: translateX(-50%); font-size: .6rem; white-space: nowrap;
+  position: absolute; font-size: .6rem; white-space: nowrap;
   color: rgb(var(--v-theme-on-surface), .5);
+  /* 以文字右上角为圆心逆时针 45°：translateX(-100%) 先把右边缘对到刻度线，
+     再绕 transform-origin(100% 0) 即右上角旋转，文字向左下斜排 */
+  transform-origin: 100% 0;
+  transform: translateX(-100%) rotate(-45deg);
 }
 .dm-stats__legend { display: flex; gap: 12px; justify-content: flex-end; align-items: center; margin-block-start: 4px; font-size: .68rem; color: rgb(var(--v-theme-on-surface), .55); }
 .dm-stats__legend i { display: inline-block; inline-size: 9px; block-size: 9px; border-radius: 2px; margin-inline-end: 3px; }
@@ -2367,9 +2415,9 @@ onUnmounted(() => {
 .dm-stats__table { display: flex; flex-direction: column; font-size: .76rem; overflow-x: auto; overflow-y: hidden; }
 .dm-stats__tr {
   display: grid;
-  grid-template-columns: 78px 92px 112px 62px 70px 62px 92px;
+  grid-template-columns: 88px 92px 112px 62px 70px 62px 92px;
   gap: 8px; padding: 5px 4px; align-items: center;
-  min-inline-size: 620px;                 /* 不足则横向滚动，不压缩不省略 */
+  min-inline-size: 630px;                 /* 不足则横向滚动，不压缩不省略 */
   border-block-end: 1px solid var(--dm-line);
 }
 .dm-stats__tr--head { font-size: .68rem; font-weight: 600; color: rgb(var(--v-theme-on-surface), .55); }
@@ -2391,7 +2439,9 @@ onUnmounted(() => {
   /* 跳转图标固定用 MP 紫，不跟随文字颜色 */
   color: rgb(var(--v-theme-primary));
 }
-.dm-stats__site { font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-inline-size: 78px; }
+.dm-stats__site { display: inline-flex; align-items: center; gap: 4px; min-inline-size: 0; font-weight: 600; overflow: hidden; max-inline-size: 88px; }
+.dm-stats__dot { flex: 0 0 auto; inline-size: 6px; block-size: 6px; border-radius: 50%; }
+.dm-stats__site > a, .dm-stats__site > .dm-stats__name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-stats__site .dm-jump { white-space: nowrap; overflow: hidden; }
 .dm-stats__empty { padding: 12px 4px; text-align: center; font-size: .74rem; color: rgb(var(--v-theme-on-surface), .5); }
 
