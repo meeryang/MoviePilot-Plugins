@@ -158,7 +158,7 @@
               </div>
             </div>
           </div>
-          <div v-else class="dm-stats__empty">暂无该周期数据</div>
+          <div v-else class="dm-stats__empty dm-stats__empty--chart">暂无该周期数据</div>
           <div class="dm-stats__legend"><i class="up"></i>上传<i class="down dash"></i>下载</div>
         </div>
 
@@ -174,8 +174,8 @@
             <div v-for="r in statDetail" :key="r.name" class="dm-stats__tr">
               <span class="dm-stats__site" :title="r.domain || r.name">
                 <i class="dm-stats__dot" :style="{ background: dlColor(r.name) }" />
-                <a v-if="r.domain" class="dm-jump" :href="'https://' + r.domain" target="_blank" rel="noopener noreferrer">{{ r.name }}<svg class="dm-jump__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-                <span v-else class="dm-stats__name">{{ r.name }}</span>
+                <a v-if="r.domain" class="dm-jump" :style="{ color: dlColor(r.name) }" :href="'https://' + r.domain" target="_blank" rel="noopener noreferrer">{{ r.name }}<svg class="dm-jump__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+                <span v-else class="dm-stats__name" :style="{ color: dlColor(r.name) }">{{ r.name }}</span>
               </span>
               <span>{{ fmtSize(r.total) }}</span>
               <span><em class="is-up">↑{{ Number(r.incUp).toFixed(2) }}</em> <em class="is-down">↓{{ Number(r.incDown).toFixed(2) }}</em></span>
@@ -1156,11 +1156,14 @@ async function loadHourly(day, siteName) {
       { headers, credentials: 'same-origin' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data = await res.json()
-    hourlyRaw.value = data && data.success !== false ? data : null
-    hourlyKey.value = key
+    /* 失败或空返回一律保留上次曲线：清空会让图表瞬间变「暂无该周期数据」，
+       高度从 252px 塌成一行字，整页内容跟着上下跳 */
+    if (data && data.success !== false && (data.hours || []).length) {
+      hourlyRaw.value = data
+      hourlyKey.value = key
+    }
   } catch {
-    hourlyRaw.value = null
-    hourlyKey.value = ''
+    /* 静默：保留上一次结果 */
   }
 }
 
@@ -1534,9 +1537,12 @@ async function loadSite() {
       siteErr.value = '本次未取到站点数据，已保留上次结果'
       return
     }
-    siteSummary.value = data.summary || {}
+    /* 刷新时任何空数据都不许清屏，否则 8 个指标卡 / 图表会闪空、页面上下跳 */
+    const nextSummary = data.summary || {}
+    if (Object.keys(nextSummary).length) siteSummary.value = nextSummary
     siteRows.value = (data.sites || []).map(r => ({ ...r, ...((ptdMap.value || {})[r.name] || {}) }))
-    weekRaw.value = data.week || { days: [], sites: [] }
+    const nextWeek = data.week || null
+    if (nextWeek && ((nextWeek.days || []).length || (nextWeek.sites || []).length)) weekRaw.value = nextWeek
     // 空数据不清屏：保留上一次结果，避免刷新瞬间图表消失
     const nextSeed = data.seed_scatter || []
     if (nextSeed.length || !(seedRaw.value || []).length) seedRaw.value = nextSeed
@@ -2388,7 +2394,7 @@ onUnmounted(() => {
 .dm-stats__grid { stroke: rgba(var(--v-theme-on-surface), .1); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .dm-stats__line { fill: none; stroke-width: 2.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
 .dm-stats__line.up { stroke: #3b82f6; }
-.dm-stats__line.down { stroke: #10b981; stroke-dasharray: 4 3; }
+.dm-stats__line.down { stroke: #10b981; }   /* 实线，与周期明细「↓」同色 */
 .dm-stats__xaxis { position: relative; flex: 0 0 auto; block-size: 26px; font-size: .6rem; color: rgb(var(--v-theme-on-surface), .5); font-variant-numeric: tabular-nums; }
 .dm-stats__xaxis > span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .dm-stats__xaxis > span.dm-stats__xunit {
@@ -2406,7 +2412,7 @@ onUnmounted(() => {
 }
 .dm-stats__legend { display: flex; gap: 12px; justify-content: flex-end; align-items: center; margin-block-start: 4px; font-size: .68rem; color: rgb(var(--v-theme-on-surface), .55); }
 .dm-stats__legend i { display: inline-block; inline-size: 9px; block-size: 9px; border-radius: 2px; margin-inline-end: 3px; }
-.dm-stats__legend i.dash { background: none !important; border-top: 2px dashed #10b981; block-size: 0; border-radius: 0; }
+.dm-stats__legend i.dash { background: none !important; border-top: 2px solid #10b981; block-size: 0; border-radius: 0; }
 .dm-stats__legend i.up { background: #16a34a; }
 .dm-stats__legend i.down { background: #dc2626; }
 
@@ -2444,5 +2450,10 @@ onUnmounted(() => {
 .dm-stats__site > a, .dm-stats__site > .dm-stats__name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-stats__site .dm-jump { white-space: nowrap; overflow: hidden; }
 .dm-stats__empty { padding: 12px 4px; text-align: center; font-size: .74rem; color: rgb(var(--v-theme-on-surface), .5); }
+.dm-stats__empty--chart {
+  /* 图表空态与 .dm-stats__chart-wrap 等高：刷新瞬间无数据时页面不塌陷、不跳动 */
+  display: flex; align-items: center; justify-content: center;
+  min-block-size: 252px; padding-block: 0;
+}
 
 </style>
