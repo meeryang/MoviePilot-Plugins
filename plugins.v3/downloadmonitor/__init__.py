@@ -77,7 +77,7 @@ class DownloadMonitor(_PluginBase):
     plugin_desc = "独立页面查看并操作 qB / Transmission 全部下载任务，支持标签筛选、状态统计与封面补全"
     plugin_icon = ""
     plugin_color = "#1976D2"
-    plugin_version = "6.6.1"
+    plugin_version = "6.6.2"
     plugin_author = "虾虾"
     author_url = "https://github.com/meeryang/MoviePilot-Plugins"
     plugin_config_prefix = "downloadmonitor_"

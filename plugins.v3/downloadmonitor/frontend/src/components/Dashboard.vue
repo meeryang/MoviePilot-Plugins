@@ -262,7 +262,7 @@
               <div class="dm-pt__tags">
                 <span v-for="l in week.upLabels" :key="'ul' + l.name" class="dm-pt__tag"
                       :class="{ 'is-focus': focusSite === l.name, 'is-dim': l.dim }"
-                      :style="{ top: l.pct + '%' }" @click="toggleFocus(l.name)">
+                       @click="toggleFocus(l.name)">
                   <i :style="{ background: l.color }" /><span class="dm-pt__lbl">{{ l.head }}<em v-if="l.tail" class="dm-pt__fade">{{ l.tail }}</em></span>
                 </span>
               </div>
@@ -288,7 +288,7 @@
               <div class="dm-pt__tags">
                 <span v-for="l in week.downLabels" :key="'dl' + l.name" class="dm-pt__tag"
                       :class="{ 'is-focus': focusSite === l.name, 'is-dim': l.dim }"
-                      :style="{ top: l.pct + '%' }" @click="toggleFocus(l.name)">
+                       @click="toggleFocus(l.name)">
                   <i :style="{ background: l.color }" /><span class="dm-pt__lbl">{{ l.head }}<em v-if="l.tail" class="dm-pt__fade">{{ l.tail }}</em></span>
                 </span>
               </div>
@@ -316,8 +316,7 @@
             <div class="dm-pt__cap">做种分布 | {{ seedScatter.total }} 个种子</div>
             <div v-if="seedScatter.hasData" class="dm-pt__chart">
               <div class="dm-pt__tags">
-                <span v-for="l in seedScatter.labels" :key="'ss' + l.name" class="dm-pt__tag"
-                      :style="{ top: l.pct + '%' }" @click="toggleFocus(l.name)">
+                <span v-for="l in seedScatter.labels" :key="'ss' + l.name" class="dm-pt__tag" @click="toggleFocus(l.name)">
                   <i :style="{ background: l.color }" /><span class="dm-pt__lbl">{{ l.head }}<em v-if="l.tail" class="dm-pt__fade">{{ l.tail }}</em></span>
                 </span>
               </div>
@@ -353,8 +352,7 @@
             <div class="dm-pt__cap">历史流量 | 实线上传 / 虚线下载</div>
             <div v-if="historyChart.hasData" class="dm-pt__chart">
               <div class="dm-pt__tags">
-                <span v-for="l in historyChart.labels" :key="'hs' + l.name" class="dm-pt__tag"
-                      :style="{ top: l.pct + '%' }" @click="toggleFocus(l.name)">
+                <span v-for="l in historyChart.labels" :key="'hs' + l.name" class="dm-pt__tag" @click="toggleFocus(l.name)">
                   <i :style="{ background: l.color }" /><span class="dm-pt__lbl">{{ l.head }}<em v-if="l.tail" class="dm-pt__fade">{{ l.tail }}</em></span>
                 </span>
               </div>
@@ -2069,11 +2067,29 @@ onUnmounted(() => {
 .dm-pt__plot { flex: 1 1 auto; min-inline-size: 0; display: flex; flex-direction: column; }
 .dm-pt__canvas { position: relative; inline-size: 100%; }
 /* 末端标签：右侧列，45° 引出线连回折线终点 */
-.dm-pt__tags { position: absolute; inset-block-start: 0; block-size: 216px; inset-inline-start: 0; inline-size: 52px; inset-inline-end: auto; pointer-events: none; z-index: 1; }
+.dm-pt__tags {
+  position: absolute; inset-block-start: 0; inset-inline-start: 0;
+  /* 高度锁在绘图区（216px = canvas 高），横轴 36px 在下方 → 最下方名称不会越过底部横轴 */
+  block-size: 216px; inline-size: 52px; inset-inline-end: auto;
+  display: flex; flex-direction: column;
+  overflow-y: auto; overflow-x: hidden;
+  /* 需要能接滚轮/触摸，否则滚不动（原为 none，只给 tag 开了 auto） */
+  pointer-events: auto;
+  z-index: 1;
+  scrollbar-width: none;              /* 隐藏滚动条，保持图形干净 */
+  overscroll-behavior: contain;
+  /* 底部渐隐：以圆点和文字为中心往下由实转虚，提示"还有更多" */
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 20px), transparent 100%);
+}
+.dm-pt__tags::-webkit-scrollbar { display: none; }
 .dm-pt__tag {
-  position: absolute; inset-inline-start: 0; transform: translateY(-50%);
-  display: inline-flex; align-items: center; gap: 4px;
-  max-inline-size: 100%; padding-inline-start: 8px;
+  /* 流式排列：一行一个站点，从容器顶部（= 纵轴顶部数值）往下排，超出可上下滚动 */
+  position: relative; inset-inline-start: auto; transform: none;
+  flex: 0 0 auto;
+  display: flex; align-items: center; gap: 4px;
+  block-size: 16px; max-inline-size: 100%;
+  padding-inline-start: 8px;
   font-size: .5rem; line-height: 1; white-space: nowrap;
   color: rgba(var(--v-theme-on-surface), .7); font-variant-numeric: tabular-nums;
   pointer-events: auto; cursor: pointer; transition: opacity .15s ease, color .15s ease;
